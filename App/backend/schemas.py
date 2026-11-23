@@ -1,9 +1,8 @@
-
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
 
 
-class Customer(BaseModel):
+class CustomerRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     LIMIT_BAL: int = Field(gt=0)
