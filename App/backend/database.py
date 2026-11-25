@@ -32,6 +32,7 @@ def get_customers():
 
 def get_customer(customer_id: str):
     result = customers.find_one({"customer_id": customer_id})
+    result['_id'] = str(result['_id'])
     return result
 
 def update_customer(customer_id: str, customer_details: dict):
@@ -90,6 +91,7 @@ def get_customer_records(customer_id: str):
 
 def get_customer_record(customer_id: str, record_id: str):
     result = customer_records.find_one({"customer_id" : customer_id, "_id" : ObjectId(record_id)})
+    result['_id'] = str(result['_id'])
     return result
 
 def update_customer_record(customer_id: str, record_id: str, updated_data: dict):
@@ -134,15 +136,22 @@ def add_assessment(customer_id: str, record_id: str, assessment: dict):
     return str(result.inserted_id)
 
 def get_customer_assessments(customer_id: str):
-    result = assessments.find({"customer_id": customer_id})
-    return list(result)
+    results = assessments.find({"customer_id": customer_id})
+
+    for result in results:
+        result['_id'] = str(result['_id'])
+    
+    return list(results)
 
 def get_record_assessments(customer_id: str, record_id: str):
-    result = assessments.find({"customer_id": customer_id, "record_id": ObjectId(record_id)})
-    return list(result)
+    results = assessments.find({"customer_id": customer_id, "record_id": ObjectId(record_id)})
+    for result in results:
+        result['_id'] = str(result['_id'])
+    return list(results)
 
 def get_assessment(customer_id: str, assessment_id: str):
     result = assessments.find_one({"customer_id": customer_id, "_id": ObjectId(assessment_id)})
+    result['_id'] = str(result['_id'])
     return result
 
 def delete_assessment(customer_id: str,assessment_id: str):

@@ -7,8 +7,12 @@ from bson.errors import InvalidId
 from database import (
     add_customer,
     get_customers,
+    get_customer,
     add_customer_record,
+    get_customer_records,
     get_customer_record,
+    get_customer_assessments,
+    get_record_assessments,
     add_assessment
 )
 import httpx
@@ -147,4 +151,127 @@ def create_customer_record(customer_id: str, record_data: CustomerRecord):
         raise HTTPException(
             status_code=500,
             detail="Unable to add financial record."
+        )
+
+
+@app.get("/customers/{customer_id}")
+def fetch_customer(customer_id: str):
+    try:
+        customer = get_customer(customer_id)
+
+        if customer is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Customer not found."
+            )
+
+        return {"customer": customer}
+
+    except PyMongoError:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to fetch customer."
+        )
+
+
+@app.get("/customers/{customer_id}/records")
+def fetch_customer_records(customer_id: str):
+    try:
+        customer = get_customer(customer_id)
+
+        if customer is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Customer not found."
+            )
+
+        return {
+            "records": get_customer_records(customer_id)
+        }
+
+    except PyMongoError:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to fetch customer records."
+        )
+
+
+@app.get("/customers/{customer_id}/records/{record_id}")
+def fetch_customer_record(customer_id: str, record_id: str):
+    try:
+        record = get_customer_record(customer_id, record_id)
+
+        if record is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Customer record not found."
+            )
+
+        record["_id"] = str(record["_id"])
+
+        return {"record": record}
+
+    except InvalidId:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid record ID."
+        )
+
+    except PyMongoError:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to fetch customer record."
+        )
+
+
+@app.get("/customers/{customer_id}/assessments")
+def fetch_customer_assessments(customer_id: str):
+    try:
+        customer = get_customer(customer_id)
+
+        if customer is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Customer not found."
+            )
+
+        return {
+            "assessments": get_customer_assessments(customer_id)
+        }
+
+    except PyMongoError:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to fetch assessments."
+        )
+
+
+@app.get("/customers/{customer_id}/records/{record_id}/assessments")
+def fetch_record_assessments(customer_id: str, record_id: str):
+    try:
+        record = get_customer_record(customer_id, record_id)
+
+        if record is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Customer record not found."
+            )
+
+        return {
+            "assessments": get_record_assessments(
+                customer_id,
+                record_id
+            )
+        }
+
+    except InvalidId:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid record ID."
+        )
+
+    except PyMongoError:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to fetch assessments."
         )
