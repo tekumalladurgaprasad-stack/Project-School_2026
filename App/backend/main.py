@@ -1,11 +1,13 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pymongo.errors import PyMongoError
+from mysql.connector import Error as MySQLError
 from schemas import CustomerRecord
-from bson import ObjectId
-from bson.errors import InvalidId
+from uuid import UUID
+from pydantic import ValidationError
+from schemas import Prediction
 from database import (
-    add_customer,
+    register_customer,
+    list_assessments,
     get_customers,
     get_customer,
     add_customer_record,
@@ -17,29 +19,35 @@ from database import (
 )
 import httpx
 
+from servicing import router as servicing_router
+
 app = FastAPI(title="CrediGuard")
+app.include_router(servicing_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
-MODEL_API_URL = "https://crediguard.vercel.app/predict"
+from prediction_service import get_prediction
 
 @app.post("/customers")
-def create_customer(customer_data: CustomerRecord):
+def create_customer(customer_data: CustomerRecord, registration_key: UUID | None = Header(default=None)):
     try:
-        customer_id = add_customer(
-            customer_data.model_dump()
+        customer_id, record_id = register_customer(
+            customer_data.model_dump(), registration_key
         )
 
         return {
             "success": True,
             "customer_id": customer_id,
+            "record_id": record_id,
             "message": "Customer added successfully"
         }
 
-    except PyMongoError:
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except MySQLError:
         raise HTTPException(
             status_code=500,
             detail="Unable to add customer."
@@ -51,39 +59,10 @@ def list_customers():
     try:
         return {"customers": get_customers()}
 
-    except PyMongoError:
+    except MySQLError:
         raise HTTPException(
             status_code=500,
             detail="Unable to fetch customers."
-        )
-
-def get_prediction(features: dict):
-    try:
-        response = httpx.post(
-            MODEL_API_URL,
-            json={"features": features},
-            timeout=30.0
-        )
-
-        response.raise_for_status()
-        return response.json()
-
-    except httpx.TimeoutException:
-        raise HTTPException(
-            status_code=504,
-            detail="Prediction service timed out."
-        )
-
-    except httpx.HTTPStatusError:
-        raise HTTPException(
-            status_code=502,
-            detail="Prediction service returned an error."
-        )
-
-    except httpx.RequestError:
-        raise HTTPException(
-            status_code=503,
-            detail="Prediction service is unavailable."
         )
 
 @app.post("/customers/{customer_id}/records/{record_id}/assessments")
@@ -115,16 +94,16 @@ def create_assessment(customer_id: str, record_id: str):
             assessment_data
         )
 
+        if assessment_id is None:
+            raise HTTPException(status_code=404, detail="Customer record no longer exists.")
+
         return {
             "success": True,
             "assessment_id": assessment_id,
             "assessment": assessment_data
         }
 
-    except InvalidId:
-        raise HTTPException(status_code=400, detail="Invalid record ID.")
-
-    except PyMongoError:
+    except MySQLError:
         raise HTTPException(status_code=500, detail="Database operation failed.")
 
 @app.post("/customers/{customer_id}/records")
@@ -147,7 +126,7 @@ def create_customer_record(customer_id: str, record_data: CustomerRecord):
             "message": "Financial record added successfully."
         }
 
-    except PyMongoError:
+    except MySQLError:
         raise HTTPException(
             status_code=500,
             detail="Unable to add financial record."
@@ -167,7 +146,7 @@ def fetch_customer(customer_id: str):
 
         return {"customer": customer}
 
-    except PyMongoError:
+    except MySQLError:
         raise HTTPException(
             status_code=500,
             detail="Unable to fetch customer."
@@ -189,7 +168,7 @@ def fetch_customer_records(customer_id: str):
             "records": get_customer_records(customer_id)
         }
 
-    except PyMongoError:
+    except MySQLError:
         raise HTTPException(
             status_code=500,
             detail="Unable to fetch customer records."
@@ -207,17 +186,9 @@ def fetch_customer_record(customer_id: str, record_id: str):
                 detail="Customer record not found."
             )
 
-        record["_id"] = str(record["_id"])
-
         return {"record": record}
 
-    except InvalidId:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid record ID."
-        )
-
-    except PyMongoError:
+    except MySQLError:
         raise HTTPException(
             status_code=500,
             detail="Unable to fetch customer record."
@@ -239,7 +210,7 @@ def fetch_customer_assessments(customer_id: str):
             "assessments": get_customer_assessments(customer_id)
         }
 
-    except PyMongoError:
+    except MySQLError:
         raise HTTPException(
             status_code=500,
             detail="Unable to fetch assessments."
@@ -264,14 +235,16 @@ def fetch_record_assessments(customer_id: str, record_id: str):
             )
         }
 
-    except InvalidId:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid record ID."
-        )
-
-    except PyMongoError:
+    except MySQLError:
         raise HTTPException(
             status_code=500,
             detail="Unable to fetch assessments."
         )
+
+
+@app.get("/assessments")
+def portfolio_assessments():
+    try:
+        return {"assessments": list_assessments({})}
+    except MySQLError:
+        raise HTTPException(status_code=500, detail="Unable to fetch assessment history.")

@@ -1,232 +1,59 @@
-# CrediGuard - Credit Risk Monitoring & Decision Support Platform
+# CrediGuard — Loan Servicing Workspace
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688.svg)](https://fastapi.tiangolo.com/)
-[![scikit-learn](https://img.shields.io/badge/scikit--learn-1.5%2B-F7931E.svg)](https://scikit-learn.org/)
-[![MongoDB](https://img.shields.io/badge/MongoDB-6.0%2B-47A248.svg)](https://www.mongodb.com/)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+A workspace for a loan servicing supervisor to open payment exception cases, review intake evidence, assign specialist teams, and record a resolution.
 
-**CrediGuard** is a full-stack, machine learning-driven credit risk assessment and monitoring platform. It enables credit risk analysts, financial institutions, and underwriters to evaluate the likelihood of credit card client default, record client repayment history, and maintain an audit trail of risk assessments in real-time.
+## Run locally
 
----
+Install Python 3.10 or later and MySQL Server 8.0 or later. Start MySQL, create a user with permission to create the `CrediGuard` database, then run these commands from the project root:
 
-## Table of Contents
-
-- [Key Features](#key-features)
-- [System Architecture](#system-architecture)
-- [Machine Learning Model](#machine-learning-model)
-- [Prerequisites](#prerequisites)
-- [Installation & Setup](#installation--setup)
-- [Running the Application](#running-the-application)
-- [API Reference](#api-reference)
-- [Sample Data](#sample-data)
-- [Project Directory Structure](#project-directory-structure)
-
----
-
-## Key Features
-
-1. **Executive Risk Dashboard**
-   - Live metrics: Total Customers, Average Credit Limit, Delayed Payers, and On-Time Customers.
-   - Live **Recent Risk Assessments** table showing the latest automated evaluations and risk tiers.
-
-2. **Customer Onboarding & Management**
-   - **Manual Entry:** Form with validation against demographic, repayment, and bill parameters.
-   - **Bulk Upload:** Batch ingestion of customer records via CSV or JSON files with error handling.
-
-3. **Machine Learning Risk Assessment Engine**
-   - **Random Forest Classifier** trained on 30,000 credit records.
-   - **Cost-Sensitive Decision Threshold ($0.1779$):** Optimized to minimize asymmetric financial losses (where false negatives / undetected defaults are 5x more costly than false positives).
-   - Instant risk classification: **Low Risk**, **Moderate Risk**, or **High Risk**.
-
-4. **Prediction History & Auditing**
-   - Every risk evaluation is recorded in MongoDB with timestamp, customer summary, predicted default probability, decision cutoff, and classification.
-   - Filterable and refreshable audit table.
-
-5. **Direct In-Table Assessment**
-   - Dedicated `⚡ Assess Risk` button beside each customer in the records list for on-demand evaluation.
-
----
-
-## System Architecture
-
-```
-[ Frontend: HTML5 / Modern CSS / Vanilla JS ]
-          │                           │
-          │ (HTTP / REST)             │ (Static Assets)
-          ▼                           ▼
-[ FastAPI Server (Port 8000) ]  [ Python HTTP Server (Port 3000) ]
-   ├── Endpoints: /customers, /predict, /predictions
-   ├── Validation: Pydantic schemas (schemas.py)
-   ├── Preprocessing: Feature encoder (preprocessing.py)
-   └── Model Engine: Random Forest Pipeline (.pkl)
-          │
-          ▼
-   [ MongoDB (localhost:27017) ]
-      └── Database: CrediGuard
-          ├── Collection: customers
-          └── Collection: predictions
-```
-
----
-
-## Machine Learning Model
-
-- **Dataset:** UCI *Default of Credit Card Clients Dataset* (30,000 records).
-- **Features Used (28 features):**
-  - Demographic: `LIMIT_BAL`, `SEX`, `AGE`, `EDUCATION` (one-hot), `MARRIAGE` (one-hot).
-  - Repayment Status: `PAY_0` to `PAY_6` (history over 6 months).
-  - Billing History: `BILL_AMT1` to `BILL_AMT6`.
-  - Payment History: `PAY_AMT1` to `PAY_AMT6`.
-- **Model Parameters:**
-  - Algorithm: Random Forest Classifier
-  - Estimators: 150
-  - Optimal Cutoff Threshold: `0.1779`
-  - Cost Matrix: False Negative Cost = 5, False Positive Cost = 1
-
----
-
-## Prerequisites
-
-Before starting, ensure you have the following installed:
-
-1. **Python 3.10+** (Python 3.12 recommended)
-   - Verify: `python --version`
-2. **MongoDB Community Server** (running locally on port `27017`)
-   - Verify (Windows PowerShell): `Get-Service MongoDB`
-   - Start if stopped: `net start MongoDB`
-3. **Git**
-   - Verify: `git --version`
-
----
-
-## Installation & Setup
-
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/tekumalladurgaprasad-stack/Project-School_2026.git
-   cd Project-School_2026
-   ```
-
-2. **Create and activate a virtual environment (recommended):**
-   ```bash
-   # Windows (PowerShell)
-   python -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-
-   # Linux / macOS
-   python3 -m venv .venv
-   source .venv/bin/activate
-   ```
-
-3. **Install dependencies:**
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-4. **Verify / Generate the trained model artifact:**
-   The pre-trained model file `random_forest_credit_default.pkl` is located in `App/backend/`. If you wish to retrain or regenerate it:
-   ```bash
-   python App/backend/train_model.py
-   ```
-
----
-
-## Running the Application
-
-### Step 1: Start the Backend (FastAPI)
-
-```bash
+```powershell
+python -m pip install -r requirements.txt
 cd App/backend
-python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
-```
-- **Backend URL:** [http://127.0.0.1:8000](http://127.0.0.1:8000)
-- **Interactive Swagger Docs:** [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
-
-### Step 2: Start the Frontend
-
-In a **second terminal** window:
-```bash
-cd App/frontend
-python -m http.server 3000
-```
-- **Frontend URL:** [http://127.0.0.1:3000](http://127.0.0.1:3000)
-
-*(Alternatively, you can open `App/frontend/index.html` directly in any web browser.)*
-
----
-
-## API Reference
-
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/customers` | Fetch all registered customers from MongoDB |
-| `POST` | `/customers` | Register a new customer and automatically compute & log risk assessment |
-| `POST` | `/predict` | Evaluate default risk for customer parameters without saving to client registry |
-| `GET` | `/predictions` | Fetch chronological risk assessment history |
-| `GET` | `/docs` | Interactive Swagger API documentation |
-
----
-
-## Sample Data
-
-### Low-Risk Profile (Pays on Time)
-```json
-{
-  "LIMIT_BAL": 200000,
-  "SEX": 2,
-  "EDUCATION": 2,
-  "MARRIAGE": 2,
-  "AGE": 32,
-  "PAY_0": -1, "PAY_2": -1, "PAY_3": -1, "PAY_4": -1, "PAY_5": -1, "PAY_6": -1,
-  "BILL_AMT1": 15000, "BILL_AMT2": 14200, "BILL_AMT3": 12800, "BILL_AMT4": 16000, "BILL_AMT5": 11000, "BILL_AMT6": 9500,
-  "PAY_AMT1": 15000, "PAY_AMT2": 14200, "PAY_AMT3": 12800, "PAY_AMT4": 16000, "PAY_AMT5": 11000, "PAY_AMT6": 9500
-}
+python -m uvicorn main:app --reload --host 127.0.0.1 --port 8001
 ```
 
-### High-Risk Profile (Repeated Delays)
-```json
-{
-  "LIMIT_BAL": 30000,
-  "SEX": 1,
-  "EDUCATION": 3,
-  "MARRIAGE": 2,
-  "AGE": 24,
-  "PAY_0": 2, "PAY_2": 2, "PAY_3": 2, "PAY_4": 0, "PAY_5": 0, "PAY_6": -1,
-  "BILL_AMT1": 29500, "BILL_AMT2": 28800, "BILL_AMT3": 27000, "BILL_AMT4": 25000, "BILL_AMT5": 18000, "BILL_AMT6": 5000,
-  "PAY_AMT1": 0, "PAY_AMT2": 500, "PAY_AMT3": 0, "PAY_AMT4": 1000, "PAY_AMT5": 1500, "PAY_AMT6": 5000
-}
+In a second terminal, change to the project root before starting the frontend. In Windows Command Prompt, use `cd /d "C:\path\to\Project-School_2026"`:
+
+```powershell
+python -m http.server 3000 --bind 127.0.0.1 --directory App/frontend
 ```
 
----
+Open [CrediGuard](http://127.0.0.1:3000) and [API documentation](http://127.0.0.1:8001/docs). The frontend uses backend port 8001 by default. You can use another port by opening the frontend with `?apiPort=8000`.
 
-## Project Directory Structure
+If port 3000 returns `404 File not found` for `/`, stop the frontend server with Ctrl+C and restart it from the project root. The `--directory App/frontend` argument is relative to the terminal's current folder.
 
-```
-Project-School_2026/
-├── App/
-│   ├── backend/
-│   │   ├── database.py                     # MongoDB connection & CRUD operations
-│   │   ├── main.py                         # FastAPI server routes & endpoints
-│   │   ├── preprocessing.py                # Feature encoding & inference pipeline
-│   │   ├── random_forest_credit_default.pkl# Trained ML model artifact
-│   │   ├── Random_Forest.ipynb             # Research & exploration notebook
-│   │   ├── requirements.txt                # Backend dependencies
-│   │   ├── schemas.py                      # Pydantic data schemas & validation
-│   │   └── train_model.py                  # Standalone model training script
-│   └── frontend/
-│       ├── index.html                      # Single page application markup
-│       ├── script.js                       # Frontend state & API integration logic
-│       └── style.css                       # Modern UI styling & responsive layout
-├── default_of_credit_card_clients.xls      # Benchmark dataset
-├── Model.ipynb                             # Model comparison notebook
-├── requirements.txt                        # Global project dependencies
-├── .gitignore                              # Git exclusion rules
-└── README.md                               # Project documentation
-```
+Set `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, and `MYSQL_DATABASE` in the backend environment or in `App/backend/.env`. The defaults are `127.0.0.1`, `3306`, `root`, an empty password, and `CrediGuard`. Startup creates the database and tables if the MySQL user has permission.
 
----
+## Workflow
 
-## License
+1. Select **New case** and enter the borrower name, issue, instalment amount in INR, due date, and evidence or borrower statement.
+2. Submit the form. The new case appears in the queue with an **Open** status.
+3. Select **Payment investigation**, **Hardship support**, or **Customer support**, enter a handoff note, and save. The case appears under **Team handoffs**.
+4. Refresh the page. The saved evidence, assigned team, and activity remain available.
+5. Enter a resolution note and select **Close case**. Find the completed case under **Closed cases**.
+6. Open a case and expand **Enter financial features and predict**. Enter the 23 financial inputs, then choose **Predict default risk**. The backend sends those values to the existing Random Forest service, displays the probability, threshold, and result, and stores the complete prediction in MySQL.
 
-This project is licensed under the MIT License.
+The database begins with an empty servicing queue. Create cases through the form. Each case stores its activity timestamps in UTC and displays them in the browser's local time.
+
+## Storage and API
+
+Servicing data is stored in the MySQL `servicing_cases` table. Customer data, financial records, and model assessments use the `customers`, `customer_records`, and `assessments` tables. JSON columns preserve prediction snapshots and case activity while relational keys preserve customer and record relationships.
+
+The prediction form uses the existing deployed Random Forest API at `https://crediguard.vercel.app/predict`. The browser calls FastAPI, which validates the model response. Each saved prediction includes the original feature values, probability, decision threshold, result, and timestamp.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /cases` | Load cases and their activity |
+| `POST /cases` | Create a case using a UUID request identifier |
+| `POST /cases/{case_id}/actions` | Assign a team or close a case with a required note and current revision |
+| `POST /cases/{case_id}/predictions` | Validate the 23 financial inputs, call the model, and save the prediction to the case |
+
+Case creation uses the submitted UUID to recover repeat submissions. Handoffs and closures update the case and append activity in one atomic MySQL transaction. A stale revision receives HTTP 409 so the supervisor can refresh and review the current case.
+
+The existing customer, financial-record, and assessment APIs are also available through the API documentation. Their tables are separate from servicing cases.
+
+## Current scope
+
+The form stores text evidence and manual team assignments. The application assumes a trusted local demonstration environment. Authentication, individual staff accounts, and document uploads are future additions.
+
+The **Insights** view summarizes saved case statuses, model outcomes, probability bands around the decision threshold, and routing workload. It updates after refresh and after each prediction or handoff.

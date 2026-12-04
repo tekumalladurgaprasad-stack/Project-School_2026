@@ -31,3 +31,12 @@ class CustomerRecord(BaseModel):
     PAY_AMT4: int = Field(ge=0)
     PAY_AMT5: int = Field(ge=0)
     PAY_AMT6: int = Field(ge=0)
+
+
+class Prediction(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    prediction: int = Field(ge=0, le=1)
+    probability: float = Field(ge=0, le=1)
+    threshold: float = Field(ge=0, le=1)
+    result: Literal["Default", "No Default"]

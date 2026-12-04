@@ -1,324 +1,68 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CrediGuard | Credit Risk Analysis</title>
-    <link rel="stylesheet" href="style.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CrediGuard | Servicing workspace</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-
-<div class="app">
-
-    <!-- Sidebar -->
-    <aside class="sidebar" id="sidebar">
-
-        <div class="logo">
-            <div class="logo-icon">C</div>
-            <span>CrediGuard</span>
-        </div>
-
-        <div class="nav-section">
-            <p class="nav-heading">WORKSPACE</p>
-
-            <button class="nav-item active" data-page="dashboard">
-                <span class="nav-icon">▦</span>
-                <span>Dashboard</span>
-            </button>
-
-            <button class="nav-item" data-page="customers">
-                <span class="nav-icon">♙</span>
-                <span>Customers</span>
-            </button>
-
-            <button class="nav-item" data-page="assessments">
-                <span class="nav-icon">◈</span>
-                <span>Assessments</span>
-            </button>
-
-            <button class="nav-item" data-page="analytics">
-                <span class="nav-icon">▥</span>
-                <span>Analytics</span>
-            </button>
-
-            <button class="nav-item" data-page="watchlist">
-                <span class="nav-icon">☆</span>
-                <span>Watchlist</span>
-            </button>
-        </div>
-
-        <div class="sidebar-bottom">
-            <button class="nav-item" data-page="settings">
-                <span class="nav-icon">⚙</span>
-                <span>Settings</span>
-            </button>
-
-            <div class="sidebar-profile">
-                <div class="profile-avatar">A</div>
-                <div class="profile-info">
-                    <strong>Analyst</strong>
-                    <small>Credit Risk Team</small>
-                </div>
-            </div>
-        </div>
-
-    </aside>
-
-    <!-- Main Content -->
-    <main class="main-content">
-
-        <!-- Topbar -->
-        <header class="topbar">
-
-            <div class="topbar-left">
-                <button id="toggleSidebar" class="icon-button">☰</button>
-                <h2 id="pageTitle">Dashboard</h2>
-            </div>
-
-            <div class="topbar-actions">
-                <button id="searchButton" class="icon-button">⌕</button>
-
-                <div class="profile">
-                    <div class="profile-avatar">A</div>
-                    <span>Analyst</span>
-                </div>
-            </div>
-
-        </header>
-
-        <!-- Dashboard -->
-        <section class="page active" id="dashboard">
-
-            <div class="dashboard-header">
-                <div>
-                    <h1>Good morning, Analyst</h1>
-                    <p>Here's an overview of your credit risk portfolio.</p>
-                </div>
-
-                <div class="dashboard-date">
-                    <span>PORTFOLIO OVERVIEW</span>
-                </div>
-            </div>
-
-            <!-- Statistics -->
-            <div class="stats-grid">
-
-                <div class="stat-card">
-                    <div class="stat-top">
-                        <span>Total Customers</span>
-                        <div class="stat-icon">♙</div>
-                    </div>
-                    <h2 id="totalCustomers">--</h2>
-                    <p>Registered customers</p>
-                </div>
-
-                <div class="stat-card">
-                    <div class="stat-top">
-                        <span>Total Assessments</span>
-                        <div class="stat-icon">◈</div>
-                    </div>
-                    <h2 id="totalAssessments">--</h2>
-                    <p>Risk assessments conducted</p>
-                </div>
-
-                <div class="stat-card">
-                    <div class="stat-top">
-                        <span>High Risk</span>
-                        <div class="stat-icon">⚠</div>
-                    </div>
-                    <h2 id="highRisk">--</h2>
-                    <p>Customers flagged as high risk</p>
-                </div>
-
-                <div class="stat-card">
-                    <div class="stat-top">
-                        <span>Watchlist</span>
-                        <div class="stat-icon">☆</div>
-                    </div>
-                    <h2 id="watchlistCount">--</h2>
-                    <p>Customers under observation</p>
-                </div>
-
-            </div>
-
-            <!-- Dashboard Grid -->
-            <div class="dashboard-grid">
-
-                <!-- Risk Distribution -->
-                <div class="dashboard-panel">
-
-                    <div class="panel-header">
-                        <div>
-                            <h3>Risk Distribution</h3>
-                            <p>Overview of assessed customer risk</p>
-                        </div>
-                        <span class="panel-label">ALL ASSESSMENTS</span>
-                    </div>
-
-                    <div class="risk-placeholder">
-                        <div class="risk-circle">
-                            <div class="risk-circle-inner">
-                                <strong>--</strong>
-                                <span>Assessed</span>
-                            </div>
-                        </div>
-
-                        <div class="risk-legend">
-                            <div>
-                                <span class="legend-dot high"></span>
-                                High Risk
-                            </div>
-                            <div>
-                                <span class="legend-dot medium"></span>
-                                Medium Risk
-                            </div>
-                            <div>
-                                <span class="legend-dot low"></span>
-                                Low Risk
-                            </div>
-                        </div>
-                    </div>
-
-                    <p class="placeholder-note">
-                        Risk distribution will appear once assessment data is loaded.
-                    </p>
-
-                </div>
-
-                <!-- Quick Actions -->
-                <div class="dashboard-panel">
-
-                    <div class="panel-header">
-                        <div>
-                            <h3>Quick Actions</h3>
-                            <p>Common analyst operations</p>
-                        </div>
-                    </div>
-
-                    <div class="quick-actions">
-
-                        <button class="quick-action" data-action="add-customer">
-                            <span class="quick-icon">＋</span>
-                            <span>
-                                <strong>Add Customer</strong>
-                                <small>Register a new customer</small>
-                            </span>
-                            <span class="action-arrow">›</span>
-                        </button>
-
-                        <button class="quick-action" data-action="new-record">
-                            <span class="quick-icon">▤</span>
-                            <span>
-                                <strong>Add Customer Record</strong>
-                                <small>Enter financial information</small>
-                            </span>
-                            <span class="action-arrow">›</span>
-                        </button>
-
-                        <button class="quick-action" data-action="assessment">
-                            <span class="quick-icon">◈</span>
-                            <span>
-                                <strong>New Assessment</strong>
-                                <small>Evaluate customer risk</small>
-                            </span>
-                            <span class="action-arrow">›</span>
-                        </button>
-
-                        <button class="quick-action" data-action="find-customer">
-                            <span class="quick-icon">⌕</span>
-                            <span>
-                                <strong>Find Customer</strong>
-                                <small>Search customer records</small>
-                            </span>
-                            <span class="action-arrow">›</span>
-                        </button>
-
-                    </div>
-
-                </div>
-
-            </div>
-
-            <!-- Recent Assessments -->
-            <div class="dashboard-panel recent-panel">
-
-                <div class="panel-header">
-                    <div>
-                        <h3>Recent Assessments</h3>
-                        <p>Latest credit risk evaluations</p>
-                    </div>
-
-                    <button class="view-all" data-page="assessments">
-                        View All →
-                    </button>
-                </div>
-
-                <div class="empty-state">
-                    <div class="empty-icon">◈</div>
-                    <h3>No assessments yet</h3>
-                    <p>Customer assessments will appear here.</p>
-                </div>
-
-            </div>
-
-        </section>
-
-        <!-- Customers -->
-        <section class="page" id="customers">
-
-            <div class="section">
-                <h1>Customers</h1>
-                <p>Manage and explore registered customers.</p>
-            </div>
-
-        </section>
-
-        <!-- Assessments -->
-        <section class="page" id="assessments">
-
-            <div class="section">
-                <h1>Assessments</h1>
-                <p>Review customer credit risk assessments.</p>
-            </div>
-
-        </section>
-
-        <!-- Analytics -->
-        <section class="page" id="analytics">
-
-            <div class="section">
-                <h1>Analytics</h1>
-                <p>Explore portfolio trends and risk insights.</p>
-            </div>
-
-        </section>
-
-        <!-- Watchlist -->
-        <section class="page" id="watchlist">
-
-            <div class="section">
-                <h1>Watchlist</h1>
-                <p>Monitor customers requiring additional attention.</p>
-            </div>
-
-        </section>
-
-        <!-- Settings -->
-        <section class="page" id="settings">
-
-            <div class="section">
-                <h1>Settings</h1>
-                <p>Manage application preferences.</p>
-            </div>
-
-        </section>
-
-    </main>
-
+<aside>
+<a class="brand" href="#"><span class="logo">C</span> CrediGuard</a>
+<p class="workspace">SERVICING WORKSPACE</p>
+<nav aria-label="Main navigation">
+<button class="active" data-view="queue">Case queue <span>↗</span></button>
+<button data-view="handoffs">Team handoffs <span>→</span></button>
+<button data-view="closed">Closed cases <span>✓</span></button>
+<button data-view="insights">Insights <span>⌁</span></button>
+</nav>
+<div class="profile"><span class="avatar">LS</span><div><strong>Loan servicing supervisor</strong><small>Operations workspace</small></div></div>
+</aside>
+<main>
+<header><span>Operations / <strong id="breadcrumb">Case queue</strong></span><span class="demo"><span id="connection">Connecting…</span></span></header>
+<div class="heading"><div><p class="eyebrow">PAYMENT EXCEPTIONS</p><h1 id="title">Every case, a clear next step.</h1><p>Review the evidence. Route the case. Keep the handoff moving.</p></div><div class="actions"><button id="refresh" class="secondary">Refresh</button><button id="newCase" class="primary">New case</button></div></div>
+<section class="metrics" aria-label="Case overview">
+<article><p>Open cases</p><strong id="openCount"></strong><small>Awaiting resolution</small></article>
+<article><p>Needs a team</p><strong id="unassignedCount"></strong><small>Ready for supervisor review</small></article>
+<article><p>Handoffs in progress</p><strong id="handoffCount"></strong><small>Assigned to a specialist team</small></article>
+<article><p>Closed cases</p><strong id="closedCount"></strong><small>Resolution recorded</small></article>
+<article><p>Amount under review</p><strong id="amountUnderReview"></strong><small>Open instalments</small></article>
+<article><p>Near model threshold</p><strong id="nearThreshold"></strong><small>Needs human review</small></article>
+</section>
+<div class="content">
+<section class="panel queue">
+<div class="panel-heading"><h2 id="listTitle">Case queue</h2><span id="caseCount"></span></div>
+<div class="filters"><input id="search" type="search" aria-label="Search cases" placeholder="Search case or borrower…"><select id="category" aria-label="Filter by issue"><option value="">All issues</option><option>Payment mismatch</option><option>Hardship request</option><option>Missing information</option></select></div>
+<div id="caseList"></div>
+</section>
+<section class="panel detail" aria-label="Selected case">
+<div id="caseDetail"></div>
+</section>
 </div>
-
+<section id="insights" class="insights" hidden aria-label="Portfolio insights">
+<div class="insight-head"><div><p class="eyebrow">PORTFOLIO SIGNALS</p><h2>See the work at a glance.</h2><p>Use the saved cases and model outputs to decide where the queue needs attention.</p></div><span id="insightSummary" class="insight-summary"></span></div>
+<div class="insight-grid">
+<article class="chart-card"><div class="panel-heading"><h3>Case status</h3><span>Current queue</span></div><div id="statusChart" class="bar-chart" role="img" aria-label="Case status chart"></div></article>
+<article class="chart-card"><div class="panel-heading"><h3>Model outcomes</h3><span>Saved predictions</span></div><div id="outcomeChart" class="donut-wrap" role="img" aria-label="Model outcome chart"></div></article>
+<article class="chart-card"><div class="panel-heading"><h3>Default probability bands</h3><span>Decision threshold 17.79%</span></div><div id="probabilityChart" class="bar-chart" role="img" aria-label="Default probability bands chart"></div></article>
+<article class="chart-card"><div class="panel-heading"><h3>Routing workload</h3><span>Assigned teams</span></div><div id="teamChart" class="bar-chart" role="img" aria-label="Team routing chart"></div></article>
+<article class="chart-card"><div class="panel-heading"><h3>Amount by issue</h3><span>Open instalments</span></div><div id="issueAmountChart" class="bar-chart" role="img" aria-label="Open amount by issue chart"></div></article>
+</div>
+</section>
+<p id="message" role="status" aria-live="polite"></p>
+<footer>Servicing case workspace</footer>
+</main>
+<dialog id="createDialog" aria-labelledby="createTitle">
+<form id="createForm">
+<h2 id="createTitle">Open a servicing case</h2>
+<label for="borrower">Borrower name</label><input id="borrower" name="name" required maxlength="120">
+<label for="issue">Issue</label><select id="issue" name="issue"><option>Payment mismatch</option><option>Hardship request</option><option>Missing information</option></select>
+<label for="amount">Instalment amount (INR)</label><input id="amount" name="amount" type="number" required min="0.01" max="1000000000" step="0.01">
+<label for="dueDate">Instalment due date</label><input id="dueDate" name="due_date" type="date" min="1000-01-01" required>
+<label for="evidence">Evidence or borrower statement</label><textarea id="evidence" name="evidence" required maxlength="4000"></textarea>
+<p id="createMessage" role="status"></p>
+<div class="actions"><button type="button" id="cancelCreate" class="secondary">Cancel</button><button id="saveCase" class="primary">Create case</button></div>
+</form></dialog>
 <script src="script.js"></script>
-
 </body>
 </html>

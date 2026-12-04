@@ -1,159 +1,221 @@
-from pymongo import MongoClient, ReturnDocument
+"""MySQL persistence for customers, records, assessments, and servicing cases."""
+from datetime import datetime, timezone
+from pathlib import Path
 import os
+import uuid
+
+import mysql.connector
 from dotenv import load_dotenv
-from bson import ObjectId
-load_dotenv()
-uri = os.getenv("MONGODB_URI")
-client = MongoClient(uri)
 
-client.admin.command("ping")
+load_dotenv(Path(__file__).with_name(".env"))
+MYSQL_CONFIG = {
+    "host": os.getenv("MYSQL_HOST", "127.0.0.1"),
+    "port": int(os.getenv("MYSQL_PORT", "3306")),
+    "user": os.getenv("MYSQL_USER", "root"),
+    "password": os.getenv("MYSQL_PASSWORD", ""),
+    "database": os.getenv("MYSQL_DATABASE", "CrediGuard"),
+    "connection_timeout": 5,
+}
+FIELD_NAMES = [
+    "LIMIT_BAL", "SEX", "EDUCATION", "MARRIAGE", "AGE", "PAY_0", "PAY_2", "PAY_3", "PAY_4", "PAY_5", "PAY_6",
+    "BILL_AMT1", "BILL_AMT2", "BILL_AMT3", "BILL_AMT4", "BILL_AMT5", "BILL_AMT6",
+    "PAY_AMT1", "PAY_AMT2", "PAY_AMT3", "PAY_AMT4", "PAY_AMT5", "PAY_AMT6",
+]
 
-db = client["CrediGuard"]
-customer_records = db["customer_records"]
-customers = db["customers"]
-assessments = db["assessments"]
-counters = db["counters"]
 
-customers.create_index("customer_id", unique=True)
-# ----- Customer CRUD ----- #
-def add_customer(customer_data: dict):
-    customer_id = generate_customer_id()
-    customer_data['customer_id'] = customer_id
-    customers.insert_one(customer_data)
-    return customer_id
+def connect():
+    return mysql.connector.connect(**MYSQL_CONFIG)
+
+
+def initialize_schema():
+    server_config = {key: value for key, value in MYSQL_CONFIG.items() if key != "database"}
+    server = mysql.connector.connect(**server_config)
+    try:
+        cursor = server.cursor()
+        cursor.execute(f"CREATE DATABASE IF NOT EXISTS `{MYSQL_CONFIG['database']}`")
+        server.commit()
+    finally:
+        server.close()
+    connection = connect()
+    try:
+        cursor = connection.cursor()
+        cursor.execute("CREATE TABLE IF NOT EXISTS counters (name VARCHAR(40) PRIMARY KEY, sequence_value BIGINT NOT NULL)")
+        columns = ", ".join(f"`{name}` BIGINT NOT NULL" for name in FIELD_NAMES)
+        cursor.execute(f"""CREATE TABLE IF NOT EXISTS customers (
+            customer_id VARCHAR(20) PRIMARY KEY, registration_key CHAR(36) UNIQUE NULL, {columns},
+            created_at TIMESTAMP(6) NOT NULL)""")
+        cursor.execute(f"""CREATE TABLE IF NOT EXISTS customer_records (
+            record_id CHAR(36) PRIMARY KEY, customer_id VARCHAR(20) NOT NULL, {columns}, created_at TIMESTAMP(6) NOT NULL,
+            CONSTRAINT records_customer_fk FOREIGN KEY (customer_id) REFERENCES customers(customer_id) ON DELETE CASCADE)""")
+        cursor.execute("""CREATE TABLE IF NOT EXISTS assessments (
+            assessment_id BIGINT AUTO_INCREMENT PRIMARY KEY, customer_id VARCHAR(20) NOT NULL, record_id CHAR(36) NOT NULL,
+            prediction TINYINT NOT NULL, probability DOUBLE NOT NULL, threshold DOUBLE NOT NULL, result VARCHAR(20) NOT NULL,
+            created_at TIMESTAMP(6) NOT NULL, CONSTRAINT assessments_customer_fk FOREIGN KEY (customer_id) REFERENCES customers(customer_id) ON DELETE CASCADE,
+            CONSTRAINT assessments_record_fk FOREIGN KEY (record_id) REFERENCES customer_records(record_id) ON DELETE CASCADE)""")
+        cursor.execute("""CREATE TABLE IF NOT EXISTS servicing_cases (
+            case_id VARCHAR(80) PRIMARY KEY, request_id CHAR(36) UNIQUE NOT NULL, name VARCHAR(120) NOT NULL,
+            issue VARCHAR(40) NOT NULL, amount DECIMAL(15,2) NOT NULL, due_date DATE NOT NULL, evidence TEXT NOT NULL,
+            team VARCHAR(40) NOT NULL DEFAULT '', status VARCHAR(20) NOT NULL, revision INT NOT NULL DEFAULT 0,
+            predictions JSON NOT NULL, events JSON NOT NULL, created_at TIMESTAMP(6) NOT NULL)""")
+        connection.commit()
+    finally:
+        connection.close()
+
+
+initialize_schema()
+
+
+def values(data):
+    return [data[name] for name in FIELD_NAMES]
+
+
+def generate_customer_id(cursor):
+    cursor.execute("SELECT sequence_value FROM counters WHERE name='customer_id' FOR UPDATE")
+    row = cursor.fetchone()
+    sequence = row[0] + 1 if row else 1
+    if row:
+        cursor.execute("UPDATE counters SET sequence_value=%s WHERE name='customer_id'", (sequence,))
+    else:
+        cursor.execute("INSERT INTO counters (name, sequence_value) VALUES ('customer_id', %s)", (sequence,))
+    return f"CG{sequence:06d}"
+
+
+def register_customer(data, registration_key=None):
+    connection = connect()
+    try:
+        cursor = connection.cursor(dictionary=True)
+        key = str(registration_key) if registration_key else None
+        existing = None
+        if key:
+            cursor.execute("SELECT * FROM customers WHERE registration_key=%s", (key,))
+            existing = cursor.fetchone()
+        if existing:
+            if any(existing[name] != data[name] for name in FIELD_NAMES):
+                raise ValueError("This registration was already submitted with different details.")
+            customer_id = existing["customer_id"]
+        else:
+            customer_id = generate_customer_id(cursor)
+            columns = ", ".join(["customer_id", "registration_key"] + [f"`{name}`" for name in FIELD_NAMES] + ["created_at"])
+            placeholders = ", ".join(["%s"] * (len(FIELD_NAMES) + 3))
+            cursor.execute(f"INSERT INTO customers ({columns}) VALUES ({placeholders})", [customer_id, key, *values(data), datetime.now(timezone.utc)])
+        cursor.execute("SELECT record_id FROM customer_records WHERE customer_id=%s ORDER BY created_at LIMIT 1", (customer_id,))
+        record = cursor.fetchone()
+        if record:
+            record_id = record["record_id"]
+        else:
+            record_id = str(uuid.uuid4())
+            columns = ", ".join(["record_id", "customer_id"] + [f"`{name}`" for name in FIELD_NAMES] + ["created_at"])
+            placeholders = ", ".join(["%s"] * (len(FIELD_NAMES) + 3))
+            cursor.execute(f"INSERT INTO customer_records ({columns}) VALUES ({placeholders})", [record_id, customer_id, *values(data), datetime.now(timezone.utc)])
+        connection.commit()
+        return customer_id, record_id
+    finally:
+        connection.close()
+
 
 def get_customers():
-    result = list(customers.find({}))
+    connection = connect()
+    try:
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute("SELECT * FROM customers ORDER BY created_at DESC")
+        return cursor.fetchall()
+    finally:
+        connection.close()
 
-    for customer in result:
-        customer["_id"] = str(customer["_id"])
 
-    return result
+def get_customer(customer_id):
+    connection = connect()
+    try:
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute("SELECT * FROM customers WHERE customer_id=%s", (customer_id,))
+        return cursor.fetchone()
+    finally:
+        connection.close()
 
-def get_customer(customer_id: str):
-    result = customers.find_one({"customer_id": customer_id})
-    result['_id'] = str(result['_id'])
-    return result
 
-def update_customer(customer_id: str, customer_details: dict):
-    customer_details = customer_details.copy()
-    customer_details.pop("_id", None)
-    customer_details.pop("customer_id", None)
+def add_customer_record(customer_id, data):
+    connection = connect()
+    try:
+        cursor = connection.cursor()
+        cursor.execute("SELECT customer_id FROM customers WHERE customer_id=%s", (customer_id,))
+        if cursor.fetchone() is None:
+            return None
+        record_id = str(uuid.uuid4())
+        columns = ", ".join(["record_id", "customer_id"] + [f"`{name}`" for name in FIELD_NAMES] + ["created_at"])
+        placeholders = ", ".join(["%s"] * (len(FIELD_NAMES) + 3))
+        cursor.execute(f"INSERT INTO customer_records ({columns}) VALUES ({placeholders})", [record_id, customer_id, *values(data), datetime.now(timezone.utc)])
+        connection.commit()
+        return record_id
+    finally:
+        connection.close()
 
-    if not customer_details:
-        return None
 
-    result = customers.update_one(
-        {"customer_id": customer_id},
-        {"$set": customer_details}
-    )
+def get_customer_records(customer_id):
+    connection = connect()
+    try:
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute("SELECT * FROM customer_records WHERE customer_id=%s ORDER BY created_at DESC", (customer_id,))
+        return cursor.fetchall()
+    finally:
+        connection.close()
 
-    return (result.matched_count, result.modified_count)
 
-def delete_customer(customer_id: str):
-    if customers.find_one({"customer_id": customer_id}) is None:
-        return None
+def get_customer_record(customer_id, record_id):
+    connection = connect()
+    try:
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute("SELECT * FROM customer_records WHERE customer_id=%s AND record_id=%s", (customer_id, record_id))
+        return cursor.fetchone()
+    finally:
+        connection.close()
 
-    cascade_1 = assessments.delete_many({"customer_id": customer_id})
 
-    cascade_2 = customer_records.delete_many({"customer_id": customer_id})
+def add_assessment(customer_id, record_id, assessment):
+    connection = connect()
+    try:
+        cursor = connection.cursor()
+        cursor.execute("SELECT record_id FROM customer_records WHERE customer_id=%s AND record_id=%s", (customer_id, record_id))
+        if cursor.fetchone() is None:
+            return None
+        cursor.execute("INSERT INTO assessments (customer_id,record_id,prediction,probability,threshold,result,created_at) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                       (customer_id, record_id, assessment["prediction"], assessment["probability"], assessment["threshold"], assessment["result"], datetime.now(timezone.utc)))
+        connection.commit()
+        return str(cursor.lastrowid)
+    finally:
+        connection.close()
 
-    result = customers.delete_one({"customer_id": customer_id})
 
-    return {"customer_deleted": result.deleted_count,"records_deleted": cascade_2.deleted_count,"assessments_deleted": cascade_1.deleted_count}
+def serialize_assessment(row):
+    row = dict(row)
+    row["_id"] = str(row.pop("assessment_id"))
+    return row
 
-def generate_customer_id():
-    counters.update_one({"_id": "customer_id"},
-                        {"$setOnInsert": {"sequence": 0}}, upsert=True)
-    result = counters.find_one_and_update({"_id": "customer_id"},
-                                          {"$inc" : {"sequence": 1}},
-                                           return_document= ReturnDocument.AFTER, upsert=True)
-    val = result['sequence']
 
-    return f"CG{val:06d}"
+def list_assessments(query=None):
+    connection = connect()
+    try:
+        cursor = connection.cursor(dictionary=True)
+        sql = "SELECT * FROM assessments"
+        args = []
+        if query and query.get("customer_id"):
+            sql += " WHERE customer_id=%s"
+            args.append(query["customer_id"])
+        sql += " ORDER BY assessment_id DESC"
+        cursor.execute(sql, args)
+        return [serialize_assessment(row) for row in cursor.fetchall()]
+    finally:
+        connection.close()
 
-# ----- Customer Record CRUD ----- #
 
-def add_customer_record(customer_id: str, customer_record: dict):
-    if customers.find_one({"customer_id" : customer_id}) is None:
-        return None
-    customer_record['customer_id'] = customer_id
-    result = customer_records.insert_one(customer_record)
-    return str(result.inserted_id)
+def get_customer_assessments(customer_id):
+    return list_assessments({"customer_id": customer_id})
 
-def get_customer_records(customer_id: str):
-    result = list(customer_records.find({"customer_id": customer_id}))
 
-    for record in result:
-        record["_id"] = str(record["_id"])
-
-    return result
-
-def get_customer_record(customer_id: str, record_id: str):
-    result = customer_records.find_one({"customer_id" : customer_id, "_id" : ObjectId(record_id)})
-    result['_id'] = str(result['_id'])
-    return result
-
-def update_customer_record(customer_id: str, record_id: str, updated_data: dict):
-    updated_data = updated_data.copy()
-
-    updated_data.pop('_id', None)
-    updated_data.pop("customer_id", None)
-
-    if not updated_data:
-        return None
-    
-    if customers.find_one({'customer_id': customer_id}) is None:
-        return None
-    if customer_records.find_one({'_id': ObjectId(record_id), "customer_id": customer_id}) is None:
-        return None
-
-    result = customer_records.update_one({'_id': ObjectId(record_id), 'customer_id': customer_id}, {"$set": updated_data})
-
-    return (result.matched_count, result.modified_count)
-
-def delete_customer_record(customer_id: str, record_id: str):
-    if customer_records.find_one({"_id": ObjectId(record_id),"customer_id": customer_id}) is None:
-        return None
-
-    cascade = assessments.delete_many({"customer_id": customer_id,"record_id": ObjectId(record_id)})
-
-    result = customer_records.delete_one({"_id": ObjectId(record_id),"customer_id": customer_id})
-
-    return {"record_count": result.deleted_count,"assessment_count": cascade.deleted_count}
-
-# ----- Assessment CRUD ----- #
-
-def add_assessment(customer_id: str, record_id: str, assessment: dict):
-    if customers.find_one({"customer_id": customer_id}) is None:
-        return None
-    if customer_records.find_one({"_id" : ObjectId(record_id), "customer_id": customer_id}) is None:
-        return None
-    assessment = assessment.copy()
-    assessment['customer_id'] = customer_id
-    assessment['record_id'] = ObjectId(record_id)
-    result = assessments.insert_one(assessment)
-    return str(result.inserted_id)
-
-def get_customer_assessments(customer_id: str):
-    results = assessments.find({"customer_id": customer_id})
-
-    for result in results:
-        result['_id'] = str(result['_id'])
-    
-    return list(results)
-
-def get_record_assessments(customer_id: str, record_id: str):
-    results = assessments.find({"customer_id": customer_id, "record_id": ObjectId(record_id)})
-    for result in results:
-        result['_id'] = str(result['_id'])
-    return list(results)
-
-def get_assessment(customer_id: str, assessment_id: str):
-    result = assessments.find_one({"customer_id": customer_id, "_id": ObjectId(assessment_id)})
-    result['_id'] = str(result['_id'])
-    return result
-
-def delete_assessment(customer_id: str,assessment_id: str):
-    result = assessments.delete_one({"customer_id": customer_id, "_id": ObjectId(assessment_id)})
-    return result.deleted_count
+def get_record_assessments(customer_id, record_id):
+    connection = connect()
+    try:
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute("SELECT * FROM assessments WHERE customer_id=%s AND record_id=%s ORDER BY assessment_id DESC", (customer_id, record_id))
+        return [serialize_assessment(row) for row in cursor.fetchall()]
+    finally:
+        connection.close()
