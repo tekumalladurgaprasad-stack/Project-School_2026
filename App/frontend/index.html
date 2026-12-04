@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CrediGuard | Servicing workspace</title>
-<link rel="stylesheet" href="style.css?v=20261204-empty1">
+<link rel="stylesheet" href="style.css?v=20261204-cases1">
 </head>
 <body>
 <aside>
@@ -14,7 +14,7 @@
 <button class="active" data-view="overview">Overview</button>
 <button data-view="queue">Case Queue</button>
 <button data-view="ongoing">Ongoing Cases</button>
-<button data-view="closed">Closed Cases</button>
+<button data-view="closed">Resolved Cases</button>
 <button data-view="insights">Insights</button>
 </nav>
 <div class="profile"><span class="avatar">LS</span><div><strong>Loan servicing supervisor</strong><small>Operations workspace</small></div></div>
@@ -26,7 +26,7 @@
 <article><p>Open cases</p><strong id="openCount"></strong><small>Awaiting resolution</small></article>
 <article><p>Flagged cases</p><strong id="flaggedCount"></strong><small>Supervisor flags</small></article>
 <article><p>Total customers assessed</p><strong id="assessedCount"></strong><small>Distinct linked customers</small></article>
-<article><p>Closed cases</p><strong id="closedCount"></strong><small>Resolution recorded</small></article>
+<article><p>Closed cases</p><strong id="closedCount"></strong><small>Resolved cases</small></article>
 <article><p>Amount under review</p><strong id="amountUnderReview"></strong><small>Open instalments</small></article>
 <article><p>Predicted defaults</p><strong id="defaultCount"></strong><small>Latest assessment per customer</small></article>
 </section>
@@ -66,17 +66,18 @@
 <dialog id="createDialog" aria-labelledby="createTitle">
 <form id="createForm">
 <h2 id="createTitle">Open a servicing case</h2>
-<label for="customerId">Customer ID on reviewed request</label><input id="customerId" name="customer_id" required list="customerIds" maxlength="20"><datalist id="customerIds"></datalist>
-<label for="borrower">Borrower name</label><input id="borrower" name="name" required maxlength="120">
-<label for="issue">Issue</label><select id="issue" name="issue"><option>Payment mismatch</option><option>Hardship request</option><option>Missing information</option></select>
+<label for="customerId">Select customer (name · ID)</label><select id="customerId" name="customer_id" required><option value="">Choose a customer…</option></select><input id="borrower" name="name" type="hidden">
+<label for="issue">Case reason</label><select id="issue" name="issue"><option>Payment mismatch</option><option>Hardship request</option><option>Missing information</option></select>
 <label for="amount">Instalment amount (INR)</label><input id="amount" name="amount" type="number" required min="0.01" max="1000000000" step="0.01">
 <label for="dueDate">Instalment due date</label><input id="dueDate" name="due_date" type="date" min="1000-01-01" required>
-<label for="evidence">Evidence or borrower statement</label><textarea id="evidence" name="evidence" required maxlength="4000"></textarea>
+<label for="priority">Priority</label><select id="priority" name="priority"><option>Low</option><option selected>Medium</option><option>High</option></select>
+<label for="followUpDate">Follow-up date (optional)</label><input id="followUpDate" name="follow_up_date" type="date" min="1000-01-01">
+<label for="evidence">Case description / evidence</label><textarea id="evidence" name="evidence" required maxlength="4000" placeholder="Describe the concern and any available evidence…"></textarea>
 <p id="createMessage" role="status"></p>
 <div class="actions"><button type="button" id="cancelCreate" class="secondary">Cancel</button><button id="saveCase" class="primary">Create case</button></div>
 </form></dialog>
 <script src="config.js"></script>
-<script src="script.js?v=20261204-navfix1"></script>
-<script src="customers.js?v=20261204-navfix1"></script>
+<script src="script.js?v=20261204-cases1"></script>
+<script src="customers.js?v=20261204-cases1"></script>
 </body>
 </html>
