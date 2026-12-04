@@ -515,6 +515,8 @@ byId("createForm").onsubmit = async event => {
             body: JSON.stringify(data)
         });
         cases = [result.case, ...cases.filter(item => item.id !== result.case.id)]; caseVersion++;
+        window.CREDIGUARD_CUSTOMER_VIEW_ACTIVE = false;
+        if (byId("customerPage")) byId("customerPage").hidden = true;
         selected = result.case.id;
         view = "queue";
         resetFilters();
@@ -666,10 +668,8 @@ async function loadRequests() {
                 button.onclick = () => {
                     byId("newCase").click();
                     acceptedRequest = request;
-                    byId("customerId").disabled = true;
+                    chooseCustomer(request.customer_id);
                     byId("issue").disabled = true;
-                    byId("customerId").value = request.customer_id;
-                    byId("borrower").value = request.customer_name || ("Customer " + request.customer_id);
                     byId("issue").value = request.issue;
                     byId("evidence").value = request.evidence || request.description;
                 };
