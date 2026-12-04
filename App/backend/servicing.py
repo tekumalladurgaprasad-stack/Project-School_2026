@@ -29,6 +29,8 @@ class CaseInput(BaseModel):
     amount: float = Field(gt=0, le=1000000000, allow_inf_nan=False)
     due_date: date
     evidence: str = Field(min_length=1, max_length=4000)
+    priority: Literal["Low", "Medium", "High"] = "Medium"
+    follow_up_date: date | None = None
 
     @field_validator("due_date")
     @classmethod
@@ -41,8 +43,17 @@ class CaseInput(BaseModel):
 class CaseAction(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     revision: int = Field(ge=0)
-    action: Literal["note", "close", "flag", "unflag"]
-    note: str = Field(min_length=1, max_length=1000)
+    action: Literal["note", "status", "resolve", "flag", "unflag"]
+    note: str | None = Field(default=None, max_length=1000)
+    status: Literal["Open", "Under Investigation", "Awaiting Follow-up"] | None = None
+    resolution_category: Literal["Payment received", "Payment arrangement discussed", "Concern not substantiated", "Customer contacted", "Other"] | None = None
+
+
+class CaseUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(ge=0)
+    priority: Literal["Low", "Medium", "High"]
+    follow_up_date: date | None = None
 
 class CasePredictionInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -60,6 +71,10 @@ def serialize(row):
     result["is_flagged"] = bool(result.get("is_flagged", False))
     if result.get("created_at"):
         result["created_at"] = result["created_at"].isoformat()
+    if result.get("closed_at"):
+        result["closed_at"] = result["closed_at"].isoformat()
+    if result.get("follow_up_date"):
+        result["follow_up_date"] = result["follow_up_date"].isoformat()
     return result
 
 
@@ -71,8 +86,8 @@ def list_cases(search: str = "", issue: str = "", start: date | None = None,
     where = ["1=1"]
     args = []
     if search:
-        where.append("(LOCATE(%s,c.case_id)>0 OR LOCATE(%s,c.name)>0)")
-        args.extend([search, search])
+        where.append("(LOCATE(%s,c.case_id)>0 OR LOCATE(%s,c.name)>0 OR LOCATE(%s,c.customer_id)>0 OR EXISTS (SELECT 1 FROM customers cu WHERE cu.customer_id=c.customer_id AND LOCATE(%s,cu.name)>0))")
+        args.extend([search, search, search, search])
     if issue:
         where.append("c.issue=%s")
         args.append(issue)
@@ -124,11 +139,11 @@ def portfolio():
 
 def insert_case(cursor, data, import_id=None):
     # Serialize submissions for a customer before checking idempotency keys.
-    cursor.execute("SELECT customer_id FROM customers WHERE customer_id=%s FOR UPDATE", (data.customer_id,))
+    cursor.execute("SELECT customer_id,name FROM customers WHERE customer_id=%s FOR UPDATE", (data.customer_id,))
     customer = cursor.fetchone()
     if not customer:
         raise HTTPException(422, f"Unknown customer ID: {data.customer_id}")
-    data = data.model_copy(update={"customer_id": customer["customer_id"]})
+    data = data.model_copy(update={"customer_id": customer["customer_id"], "name": (customer.get("name") or data.name).strip()})
     if data.customer_request_id:
         cursor.execute("SELECT * FROM customer_requests WHERE request_id=%s FOR UPDATE", (str(data.customer_request_id),))
         request = cursor.fetchone()
@@ -151,10 +166,10 @@ def insert_case(cursor, data, import_id=None):
     case_id = "SV-" + str(data.request_id)
     events = [{"at": now.isoformat(), "text": "Case opened by supervisor."}]
     cursor.execute("""INSERT INTO servicing_cases
-        (case_id,request_id,customer_id,name,issue,amount,due_date,evidence,status,predictions,events,created_at)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'Open','[]',%s,%s)""",
+        (case_id,request_id,customer_id,name,issue,amount,due_date,evidence,status,priority,follow_up_date,predictions,events,created_at)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'Open',%s,%s,'[]',%s,%s)""",
         (case_id, str(data.request_id), customer["customer_id"], data.name, data.issue, data.amount,
-         data.due_date, data.evidence, json.dumps(events), now))
+         data.due_date, data.evidence, data.priority, data.follow_up_date, json.dumps(events), now))
     cursor.execute("UPDATE servicing_cases SET customer_request_id=%s,import_id=%s WHERE case_id=%s",
                    (str(data.customer_request_id) if data.customer_request_id else None, import_id, case_id))
     cursor.execute("SELECT * FROM servicing_cases WHERE case_id=%s", (case_id,))
@@ -189,7 +204,7 @@ class BulkInput(BaseModel):
 @router.post("/bulk", status_code=201)
 def import_cases(data: BulkInput):
     reader = csv.DictReader(io.StringIO(data.content.lstrip("\ufeff")), strict=True)
-    fields = set(CaseInput.model_fields) - {"request_id", "customer_request_id"}
+    fields = set(CaseInput.model_fields) - {"request_id", "customer_request_id", "priority", "follow_up_date"}
     rows, errors = [], []
     seen = set()
     total = 0
@@ -264,8 +279,6 @@ def import_cases(data: BulkInput):
 @router.post("/{case_id}/actions")
 def update_case(case_id: str, data: CaseAction):
     now = datetime.now(timezone.utc).isoformat()
-    text = {"close": "Closed", "note": "Investigation note",
-            "flag": "Flagged", "unflag": "Unflagged"}[data.action] + " — " + data.note
     connection = connect()
     try:
         cursor = connection.cursor(dictionary=True)
@@ -273,30 +286,72 @@ def update_case(case_id: str, data: CaseAction):
         current = cursor.fetchone()
         if current is None:
             raise HTTPException(404, "Case not found.")
-        if current["revision"] != data.revision or current["status"] == "Closed":
-            raise HTTPException(409, "Case changed or was closed. Refresh before trying again.")
+        if current["revision"] != data.revision or current["status"] == "Resolved":
+            raise HTTPException(409, "Case changed or is resolved. Refresh before trying again.")
+
         events = json.loads(current["events"] or "[]")
-        events.append({"at": now, "text": text})
         status = current["status"]
         flagged, reason = current["is_flagged"], current["flag_reason"]
         resolution, closed_at = current["resolution_note"], current["closed_at"]
-        if data.action == "close":
-            status, resolution, closed_at = "Closed", data.note, datetime.now(timezone.utc)
-        elif data.action == "note":
-            status = "In Progress"
+        category = current.get("resolution_category")
+
+        if data.action == "note":
+            if not data.note:
+                raise HTTPException(422, "Enter an investigation note.")
+            events.append({"at": now, "text": "Investigation note — " + data.note})
+        elif data.action == "status":
+            if not data.status:
+                raise HTTPException(422, "Choose a case status.")
+            status = data.status
+            events.append({"at": now, "text": "Status changed to " + status + "."})
+        elif data.action == "resolve":
+            if not data.note or not data.resolution_category:
+                raise HTTPException(422, "Choose a resolution category and enter a resolution note.")
+            status, resolution, category = "Resolved", data.note, data.resolution_category
+            closed_at = datetime.now(timezone.utc)
+            events.append({"at": now, "text": "Resolved — " + category + " · " + data.note})
         elif data.action == "flag":
+            if not data.note:
+                raise HTTPException(422, "Enter a reason for flagging this case.")
             flagged, reason = True, data.note
+            events.append({"at": now, "text": "Flagged — " + data.note})
         elif data.action == "unflag":
             flagged, reason = False, None
+            events.append({"at": now, "text": "Flag removed."})
+
         cursor.execute("""UPDATE servicing_cases SET status=%s,is_flagged=%s,flag_reason=%s,
-            resolution_note=%s,closed_at=%s,revision=revision+1,events=%s WHERE case_id=%s""",
-            (status, flagged, reason, resolution, closed_at, json.dumps(events), case_id))
+            resolution_note=%s,resolution_category=%s,closed_at=%s,revision=revision+1,events=%s WHERE case_id=%s""",
+            (status, flagged, reason, resolution, category, closed_at, json.dumps(events), case_id))
         connection.commit()
         cursor.execute("SELECT * FROM servicing_cases WHERE case_id=%s", (case_id,))
         return {"case": serialize(cursor.fetchone())}
     except MySQLError as exc:
         connection.rollback()
         raise HTTPException(503, "Unable to update case. Refresh and retry.") from exc
+    finally:
+        connection.close()
+
+
+@router.put("/{case_id}")
+def update_case_details(case_id: str, data: CaseUpdate):
+    connection = connect()
+    try:
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute("SELECT * FROM servicing_cases WHERE case_id=%s FOR UPDATE", (case_id,))
+        current = cursor.fetchone()
+        if current is None:
+            raise HTTPException(404, "Case not found.")
+        if current["revision"] != data.revision or current["status"] == "Resolved":
+            raise HTTPException(409, "Case changed or is resolved. Refresh before trying again.")
+        cursor.execute("""UPDATE servicing_cases SET priority=%s,follow_up_date=%s,
+            revision=revision+1 WHERE case_id=%s""",
+            (data.priority, data.follow_up_date, case_id))
+        connection.commit()
+        cursor.execute("SELECT * FROM servicing_cases WHERE case_id=%s", (case_id,))
+        return {"case": serialize(cursor.fetchone())}
+    except MySQLError as exc:
+        connection.rollback()
+        raise HTTPException(503, "Unable to update case details. Refresh and retry.") from exc
     finally:
         connection.close()
 
