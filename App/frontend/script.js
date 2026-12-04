@@ -130,15 +130,28 @@ function node(tag, text, className) {
     return result;
 }
 function populateCustomerSelect() {
-    const select = byId("customerId");
-    const selectedValue = select.value;
-    select.replaceChildren(new Option("Choose a customer…", ""));
+    const options = byId("customerOptions");
+    options.replaceChildren();
     customerDirectory.forEach(customer => {
         const label = (customer.name || "Unnamed customer") + " · " + customer.customer_id;
-        select.add(new Option(label, customer.customer_id));
+        options.append(new Option(label));
     });
-    if (selectedValue) select.value = selectedValue;
 }
+function chooseCustomer(customerId) {
+    const customer = customerDirectory.find(item => item.customer_id === customerId);
+    byId("customerId").value = customerId || "";
+    byId("customerPicker").value = customer
+        ? (customer.name || "Unnamed customer") + " · " + customer.customer_id
+        : "";
+}
+byId("customerPicker").addEventListener("input", () => {
+    const value = byId("customerPicker").value.trim().toLowerCase();
+    const match = customerDirectory.find(customer =>
+        ((customer.name || "Unnamed customer") + " · " + customer.customer_id).toLowerCase() === value ||
+        customer.customer_id.toLowerCase() === value
+    );
+    byId("customerId").value = match ? match.customer_id : "";
+});
 function render() {
     const customerPage = byId("customerPage");
     const customerViewActive = window.CREDIGUARD_CUSTOMER_VIEW_ACTIVE === true && customerPage;
@@ -458,11 +471,12 @@ byId("bulkForm").onsubmit = async event => {
 byId("refresh").onclick = loadCases;
 byId("newCase").onclick = () => {
     acceptedRequest = null;
-    byId("customerId").disabled = false;
+    byId("customerId").value = "";
     byId("issue").disabled = false;
     requestId = crypto.randomUUID();
     byId("createForm").reset();
     populateCustomerSelect();
+    byId("customerPicker").value = "";
     byId("priority").value = "Medium";
     byId("dueDate").value = new Date().toISOString().slice(0, 10);
     byId("createMessage").textContent = "";
@@ -674,10 +688,7 @@ byId("requestStatus").onchange = loadRequests;
 window.addEventListener("crediguard:new-case", event => {
     byId("newCase").click();
     const customerId = event.detail?.customer_id;
-    if (customerId) {
-        byId("customerId").value = customerId;
-        byId("customerId").disabled = true;
-    }
+    if (customerId) chooseCustomer(customerId);
 });
 
 
