@@ -782,7 +782,7 @@
         const top = element("div", undefined, "panel-heading");
         const title = element("div");
 
-        const customerTitle = element("h2", customer.customer_id);
+        const customerTitle = element("h2", (customer.name ? customer.name + " · " : "") + customer.customer_id);
         if (customer.is_flagged) {
             customerTitle.append(" ", element("span", "FLAGGED", "customer-flag-badge"));
         }
