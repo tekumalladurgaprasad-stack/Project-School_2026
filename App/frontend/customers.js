@@ -136,6 +136,60 @@
     `;
     document.body.append(dialog);
 
+    const flagDialog = document.createElement("dialog");
+    flagDialog.id = "customerFlagDialog";
+    flagDialog.innerHTML = `
+        <form id="customerFlagForm">
+            <h2>Flag customer</h2>
+            <p class="customer-help">Add an internal reason for flagging this customer. This does not change any case status or model assessment.</p>
+            <label for="customerFlagReason">Reason</label>
+            <textarea id="customerFlagReason" maxlength="1000" required placeholder="Explain why this customer needs supervisor attention..."></textarea>
+            <p id="customerFlagMessage" role="status" aria-live="polite"></p>
+            <div class="actions">
+                <button type="button" id="cancelCustomerFlag" class="secondary">Cancel</button>
+                <button type="submit" id="saveCustomerFlag" class="primary">Flag customer</button>
+            </div>
+        </form>
+    `;
+    document.body.append(flagDialog);
+
+    byId("cancelCustomerFlag").addEventListener("click", () => flagDialog.close());
+
+    byId("customerFlagForm").addEventListener("submit", async event => {
+        event.preventDefault();
+        if (!activeCustomer) return;
+
+        const save = byId("saveCustomerFlag");
+        const status = byId("customerFlagMessage");
+        const reason = byId("customerFlagReason").value.trim();
+
+        if (!reason) {
+            status.textContent = "Please enter a reason.";
+            return;
+        }
+
+        save.disabled = true;
+        status.textContent = "Saving...";
+
+        try {
+            await api("/customers/" + encodeURIComponent(activeCustomer) + "/flag", {
+                method: "PUT",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({is_flagged: true, reason})
+            });
+
+            const customerId = activeCustomer;
+            flagDialog.close();
+            message("Customer " + customerId + " flagged successfully.");
+            await loadCustomers();
+            await openCustomer(customerId);
+        } catch (error) {
+            status.textContent = error.message;
+        } finally {
+            save.disabled = false;
+        }
+    });
+
     function makeField(field) {
         const [name, label, type, min, max] = field;
         const wrapper = element("label");
@@ -345,8 +399,13 @@
             const button = element("button", undefined, "customer-row");
             const info = element("div");
 
+            const customerName = element("strong", customer.customer_id);
+            if (customer.is_flagged) {
+                customerName.append(" ", element("span", "FLAGGED", "customer-flag-badge"));
+            }
+
             info.append(
-                element("strong", customer.customer_id),
+                customerName,
                 element("small", "Registered " +
                     String(customer.created_at || "").slice(0, 10))
             );
@@ -392,16 +451,60 @@
         const top = element("div", undefined, "panel-heading");
         const title = element("div");
 
+        const customerTitle = element("h2", customer.customer_id);
+        if (customer.is_flagged) {
+            customerTitle.append(" ", element("span", "FLAGGED", "customer-flag-badge"));
+        }
+
         title.append(
-            element("h2", customer.customer_id),
+            customerTitle,
             element("p", "Customer financial record history", "customer-help")
         );
 
         const actions = element("div", undefined, "actions");
 
+        const customerActions = document.createElement("select");
+        customerActions.className = "customer-action-select";
+        customerActions.setAttribute("aria-label", "Customer actions");
+        customerActions.add(new Option("Customer actions", ""));
+        if (customer.is_flagged) {
+            customerActions.add(new Option("Unflag customer", "unflag"));
+        } else {
+            customerActions.add(new Option("Flag customer", "flag"));
+        }
+        customerActions.addEventListener("change", async () => {
+            const action = customerActions.value;
+            customerActions.value = "";
+            if (!action) return;
+
+            if (action === "flag") {
+                byId("customerFlagReason").value = "";
+                byId("customerFlagMessage").textContent = "";
+                flagDialog.showModal();
+                return;
+            }
+
+            if (action === "unflag") {
+                customerActions.disabled = true;
+                try {
+                    await api("/customers/" + encodeURIComponent(customer.customer_id) + "/flag", {
+                        method: "PUT",
+                        headers: {"Content-Type": "application/json"},
+                        body: JSON.stringify({is_flagged: false})
+                    });
+                    message("Customer " + customer.customer_id + " unflagged.");
+                    await loadCustomers();
+                    await openCustomer(customer.customer_id);
+                } catch (error) {
+                    message(error.message, true);
+                    customerActions.disabled = false;
+                }
+            }
+        });
+
         const addRecord = element("button", "Add repayment record", "primary");
         addRecord.addEventListener("click", () => openForm("record"));
-        actions.append(addRecord);
+        actions.append(customerActions, addRecord);
 
         const back = element("button", "Back to directory", "secondary");
         back.addEventListener("click", () => {
