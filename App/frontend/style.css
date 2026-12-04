@@ -400,3 +400,53 @@ button:disabled { opacity:.55; cursor:wait; }
         flex-direction: column;
     }
 }
+
+
+.customer-chart-card svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+}
+
+.chart-gridline {
+    stroke: #e6e9e4;
+    stroke-width: 1;
+}
+
+.chart-axis {
+    stroke: #8b9389;
+    stroke-width: 1.2;
+}
+
+.chart-axis-label {
+    fill: #687267;
+    font-size: 10px;
+}
+
+.chart-axis-title {
+    fill: #475247;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.chart-line {
+    fill: none;
+    stroke: var(--green);
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.chart-point {
+    fill: var(--green);
+    stroke: #fff;
+    stroke-width: 2;
+}
+
+.chart-scatter-point {
+    fill: #b54736;
+    fill-opacity: .8;
+    stroke: #fff;
+    stroke-width: 1.5;
+}
