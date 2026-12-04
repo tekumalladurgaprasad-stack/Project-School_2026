@@ -52,8 +52,9 @@ def list_requests(status: Literal["Pending", "Accepted", "Rejected"] = "Pending"
     connection = connect()
     try:
         cursor = connection.cursor(dictionary=True)
-        cursor.execute("""SELECT r.*, c.case_id FROM customer_requests r
+        cursor.execute("""SELECT r.*, c.case_id, cu.name AS customer_name FROM customer_requests r
             LEFT JOIN servicing_cases c ON c.customer_request_id=r.request_id
+            LEFT JOIN customers cu ON cu.customer_id=r.customer_id
             WHERE r.status=%s ORDER BY r.submitted_at DESC,r.request_id""", (status,))
         return {"requests": cursor.fetchall()}
     finally:
