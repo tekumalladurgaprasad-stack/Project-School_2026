@@ -421,6 +421,10 @@ function resetFilters() {
     for (const id of ["search", "category", "from", "through"]) byId(id).value = "";
     page = 0;
 }
+document.querySelector(".brand").addEventListener("click", event => {
+    event.preventDefault();
+    document.querySelector('[data-view="overview"]').click();
+});
 document.querySelectorAll("[data-view]").forEach(button => {
     button.onclick = () => {
         window.CREDIGUARD_CUSTOMER_VIEW_ACTIVE = false;
@@ -642,7 +646,7 @@ let requestSequence = 0;
 async function loadRequests() {
     const sequence = ++requestSequence;
     const list = byId("requestList");
-    list.textContent = "Loading requests…";
+    list.replaceChildren(node("p", "Loading requests…", "empty state-loading"));
     try {
         const data = await api("/requests?status=" + byId("requestStatus").value);
         if (sequence !== requestSequence) return;
@@ -687,7 +691,7 @@ async function loadRequests() {
         if (!data.requests.length) {
             list.replaceChildren(node("p", "No requests in this status.", "empty"));
         }
-    } catch (error) { list.textContent = error.message; }
+    } catch (error) { list.replaceChildren(node("p", error.message, "empty state-error")); }
 }
 byId("requestStatus").onchange = loadRequests;
 
@@ -700,7 +704,7 @@ window.addEventListener("crediguard:new-case", event => {
 
 async function fetchQueue(params, key) {
     const sequence = ++queueSequence;
-    byId("caseList").textContent = "Loading cases…";
+    byId("caseList").replaceChildren(node("p", "Loading cases…", "empty state-loading"));
     byId("prev").disabled = byId("next").disabled = true;
     try {
         const data = await api("/cases?" + params);
@@ -714,6 +718,6 @@ async function fetchQueue(params, key) {
         queueKey = key;
         render();
     } catch (error) {
-        if (sequence === queueSequence) byId("caseList").textContent = error.message;
+        if (sequence === queueSequence) byId("caseList").replaceChildren(node("p", error.message, "empty state-error"));
     }
 }
