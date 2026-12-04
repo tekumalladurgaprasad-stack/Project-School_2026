@@ -29,6 +29,20 @@ def connect():
 
 
 def initialize_schema():
+    try:
+        connection = connect()
+    except mysql.connector.Error as exc:
+        if exc.errno != 1049:  # Unknown database
+            raise
+        create_database()
+        connection = connect()
+    try:
+        initialize_tables(connection)
+    finally:
+        connection.close()
+
+
+def create_database():
     server_config = {key: value for key, value in MYSQL_CONFIG.items() if key != "database"}
     server = mysql.connector.connect(**server_config)
     try:
@@ -37,9 +51,11 @@ def initialize_schema():
         server.commit()
     finally:
         server.close()
-    connection = connect()
+
+
+def initialize_tables(connection):
+    cursor = connection.cursor()
     try:
-        cursor = connection.cursor()
         cursor.execute("CREATE TABLE IF NOT EXISTS counters (name VARCHAR(40) PRIMARY KEY, sequence_value BIGINT NOT NULL)")
         columns = ", ".join(f"`{name}` BIGINT NOT NULL" for name in FIELD_NAMES)
         cursor.execute(f"""CREATE TABLE IF NOT EXISTS customers (
@@ -58,10 +74,14 @@ def initialize_schema():
             issue VARCHAR(40) NOT NULL, amount DECIMAL(15,2) NOT NULL, due_date DATE NOT NULL, evidence TEXT NOT NULL,
             team VARCHAR(40) NOT NULL DEFAULT '', status VARCHAR(20) NOT NULL, revision INT NOT NULL DEFAULT 0,
             predictions JSON NOT NULL, events JSON NOT NULL, created_at TIMESTAMP(6) NOT NULL)""")
+        cursor.execute("SHOW COLUMNS FROM servicing_cases LIKE 'customer_id'")
+        if not cursor.fetchone():
+            cursor.execute("""ALTER TABLE servicing_cases ADD customer_id VARCHAR(20) NULL,
+                ADD CONSTRAINT cases_customer_fk FOREIGN KEY (customer_id) REFERENCES customers(customer_id)""")
+        cursor.execute("UPDATE servicing_cases SET status='Under investigation' WHERE status='Assigned'")
         connection.commit()
     finally:
-        connection.close()
-
+        cursor.close()
 
 
 def values(data):
@@ -71,7 +91,7 @@ def values(data):
 def generate_customer_id(cursor):
     cursor.execute("SELECT sequence_value FROM counters WHERE name='customer_id' FOR UPDATE")
     row = cursor.fetchone()
-    sequence = row[0] + 1 if row else 1
+    sequence = row["sequence_value"] + 1 if row else 1
     if row:
         cursor.execute("UPDATE counters SET sequence_value=%s WHERE name='customer_id'", (sequence,))
     else:

@@ -41,7 +41,8 @@ input,select,textarea { border:1px solid var(--line); border-radius:6px; backgro
 .detail { padding:24px; } .detail h2 { font-size:21px; margin:10px 0; }
 .detail .subtitle { color:var(--muted); font-size:12px; }
 .detail h3 { font-size:12px; margin:24px 0 12px; }
-.evidence { background:#f6f8f4; border:1px solid var(--line); border-radius:6px; padding:13px; margin:8px 0; font-size:12px; line-height:1.65; }
+.evidence { background:#f6f8f4; border:1px solid var(--line); border-radius:6px; padding:13px; margin:8px 0; font-size:12px; line-height:1.65; overflow-wrap:anywhere; }
+.evidence span { white-space:pre-wrap; }
 .evidence strong { display:block; font-size:11px; }
 label { display:block; font-size:12px; margin:14px 0 6px; }
 textarea { resize:vertical; min-height:75px; }
@@ -92,3 +93,21 @@ button:disabled { opacity:.55; cursor:wait; }
 .probability-meter { height:8px; border-radius:99px; background:#e9eee8; margin:13px 0; overflow:hidden; }
 .probability-meter span { display:block; height:100%; border-radius:99px; background:#c9893e; }
 @media(max-width:700px) { .insight-grid { grid-template-columns:1fr; } .insight-head { align-items:flex-start; flex-direction:column; } .insight-summary { white-space:normal; } }
+
+[hidden] { display:none !important; }
+.content { display:block; }
+.filters,.heading .actions { flex-wrap:wrap; }
+.filters { align-items:end; }
+.filters > * { flex:1 1 140px; margin:0; }
+.filters label input { margin-top:5px; }
+#pager { padding:16px 20px; align-items:center; justify-content:center; }
+#overviewCharts .chart-card { padding:20px; }
+#overviewCharts h2 { margin-bottom:16px; }
+#overviewCharts p { font-size:12px; color:var(--muted); }
+.detail { overflow-wrap:anywhere; border-top:1px solid var(--line); }
+.detail table { border-collapse:collapse; width:100%; font-size:12px; }
+.detail td,.detail th { padding:8px 4px; border-bottom:1px solid var(--line); text-align:left; }
+#caseList.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr)); gap:12px; padding:16px; }
+.cards .case { border:1px solid var(--line); border-radius:8px; height:100%; }
+.chart-bar { min-width:0; }
+@media(max-width:650px) { nav { flex-wrap:wrap; } nav button { width:auto; } .heading { flex-direction:column; } }

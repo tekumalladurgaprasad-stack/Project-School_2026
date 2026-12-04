@@ -1,6 +1,6 @@
 # CrediGuard
 
-CrediGuard is a loan servicing operations workspace for a loan servicing supervisor. It helps the supervisor review payment exception cases, inspect borrower evidence, assign cases to specialist teams, run the existing credit-default model, and record resolutions.
+CrediGuard is a loan servicing operations workspace for a loan servicing supervisor. It helps the supervisor review payment exception cases, inspect borrower evidence, record investigations, run the existing credit-default model, and record resolutions.
 
 The project uses a plain HTML, CSS, and JavaScript frontend, a FastAPI backend, MySQL persistence, and the existing deployed Random Forest prediction service.
 
@@ -8,9 +8,9 @@ The project uses a plain HTML, CSS, and JavaScript frontend, a FastAPI backend, 
 
 - Create payment exception cases with borrower details, issue type, amount, due date, and evidence.
 - Search and filter the case queue.
-- Calculate an understandable case priority using overdue days, amount, issue type, assignment state, and model threshold proximity.
-- Route cases to payment investigation, hardship support, or customer support.
-- Record handoff notes and resolution notes in a case timeline.
+- Calculate an understandable case priority using overdue days, amount, issue type, and model threshold proximity.
+- Filter the master queue by customer repayment-record date and page through 100 matches at a time.
+- Record investigation notes and resolution notes in a case timeline.
 - Enter the 23 financial features required by the deployed model.
 - Save prediction results with the probability, decision threshold, result, timestamp, and exact input values.
 - View operational insights through status, outcome, probability-band, routing-workload, and amount-by-issue charts.
@@ -36,7 +36,7 @@ Project-School_2026/
 │   │   ├── main.py                  # FastAPI application and existing API routes
 │   │   ├── prediction_service.py    # Deployed model API client and response checks
 │   │   ├── schemas.py               # Financial input and prediction schemas
-│   │   ├── servicing.py             # Case, handoff, closure, and prediction routes
+│   │   ├── servicing.py             # Case, investigation, closure, and prediction routes
 │   │   ├── .env.example             # MySQL configuration template
 │   │   └── requirements.txt         # Backend dependencies
 │   └── frontend/
@@ -72,7 +72,7 @@ MYSQL_PASSWORD=your_mysql_password
 MYSQL_DATABASE=CrediGuard
 ```
 
-The backend creates the database and tables during startup when the configured MySQL user has permission. The application uses these tables:
+Run the schema setup command below before starting the updated API. It adds customer links and converts previously assigned cases to under investigation. Existing cases without customer IDs remain accessible. The application uses these tables:
 
 - `customers` stores customer registration and demographic fields.
 - `customer_records` stores financial snapshots linked to customers.
@@ -97,6 +97,7 @@ Start FastAPI in the same terminal.
 
 ```cmd
 cd App\backend
+python -c "from database import initialize_schema; initialize_schema()"
 python -m uvicorn main:app --reload --host 127.0.0.1 --port 8001
 ```
 
@@ -122,15 +123,15 @@ If FastAPI cannot start or the frontend reports that the backend is unavailable,
 ## Demonstration workflow
 
 1. Open **New case**.
-2. Enter a borrower name, issue type, instalment amount, a valid due date, and evidence such as a payment receipt or hardship statement.
+2. Enter the existing customer ID from the reviewed request, a borrower name, issue type, instalment amount, a valid due date, and evidence such as a payment receipt or hardship statement.
 3. Save the case and select it from the queue.
 4. Review the evidence and case priority.
-5. Choose a specialist team, add a handoff note, and select **Save handoff**.
+5. Add your findings and select **Save investigation note**. The case appears under **Ongoing Cases**.
 6. Expand **Enter financial features and predict**.
 7. Enter all 23 financial inputs. The six repayment fields use `PAY_0`, `PAY_2`, `PAY_3`, `PAY_4`, `PAY_5`, and `PAY_6`, matching the model API contract.
 8. Select **Predict default risk**.
 9. Review the result, default probability, decision threshold, timestamp, and saved inputs.
-10. Open **Insights** to view case status, model outcomes, probability bands, routing workload, and open amount by issue.
+10. Open **Insights** to view case status, model outcomes, probability bands, and open amount by issue.
 11. Add a resolution note and select **Close case**. The completed case appears under **Closed cases**.
 
 ## Prediction model
@@ -158,7 +159,9 @@ The current model uses the existing Random Forest artifact and preprocessing pip
 | --- | --- | --- |
 | `GET` | `/cases` | Load all servicing cases and activity |
 | `POST` | `/cases` | Create a servicing case using a UUID request identifier |
-| `POST` | `/cases/{case_id}/actions` | Assign a team or close a case with a note and revision |
+| `POST` | `/cases/bulk` | Import a supervisor CSV in one transaction |
+| `GET` | `/cases/portfolio` | Customer record dates and latest six-month snapshots |
+| `POST` | `/cases/{case_id}/actions` | Save an investigation note or close a case with a resolution and revision |
 | `POST` | `/cases/{case_id}/predictions` | Validate financial inputs, call the model, and save a prediction |
 
 ### Existing customer and assessment routes
@@ -173,7 +176,7 @@ The current model uses the existing Random Forest artifact and preprocessing pip
 | `GET` | `/customers/{customer_id}/assessments` | List customer assessments |
 | `GET` | `/assessments` | List portfolio assessments |
 
-Case actions use a revision number. If another update happens first, the backend returns HTTP `409` and the frontend asks the supervisor to refresh. This protects handoff notes and prediction history from being silently overwritten.
+Case actions use a revision number. If another update happens first, the backend returns HTTP `409` and the frontend asks the supervisor to refresh. This protects investigation notes and prediction history from being silently overwritten.
 
 ## Checking MySQL data
 
@@ -198,7 +201,7 @@ SELECT * FROM customer_records ORDER BY created_at DESC;
 - Frontend JavaScript syntax check passed.
 - Backend Python syntax check passed.
 - MySQL connector dependency is declared in the requirements files.
-- Case creation, handoff, closure, and prediction routes use MySQL transactions.
+- Case creation, investigation, closure, and prediction routes use MySQL transactions.
 - Prediction responses are validated before being persisted.
 - Invalid dates and unavailable backend connections produce visible errors.
 
