@@ -365,6 +365,8 @@ def predict_case(case_id: str, data: CasePredictionInput):
         current = cursor.fetchone()
         if current is None:
             raise HTTPException(404, "Case not found.")
+        if current["status"] == "Resolved":
+            raise HTTPException(409, "Resolved cases are read-only. Create a new case for a new concern.")
         if current["revision"] != data.revision:
             raise HTTPException(409, "Case changed. Refresh before predicting.")
         prediction = get_prediction(data.features.model_dump())
