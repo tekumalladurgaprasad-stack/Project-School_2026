@@ -19,5 +19,7 @@ PREPARE cg_statement FROM @ddl;
 EXECUTE cg_statement;
 DEALLOCATE PREPARE cg_statement;
 
+UPDATE customers c JOIN (SELECT customer_id, MAX(name) AS customer_name FROM servicing_cases GROUP BY customer_id) x ON x.customer_id=c.customer_id SET c.name=x.customer_name WHERE c.name IS NULL;
+
 UPDATE servicing_cases SET status='Under Investigation' WHERE status='In Progress';
 UPDATE servicing_cases SET status='Resolved' WHERE status='Closed';
