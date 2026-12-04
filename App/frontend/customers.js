@@ -840,9 +840,12 @@
             }
         });
 
+        const createCase = element("button", "Create servicing case", "secondary");
+        createCase.addEventListener("click", () => window.dispatchEvent(new CustomEvent("crediguard:new-case", {detail: {customer_id: customer.customer_id}})));
+
         const addRecord = element("button", "Add repayment record", "primary");
         addRecord.addEventListener("click", () => openForm("record"));
-        actions.append(customerActions, addRecord);
+        actions.append(customerActions, createCase, addRecord);
 
         const back = element("button", "Back to directory", "secondary");
         back.addEventListener("click", () => {
