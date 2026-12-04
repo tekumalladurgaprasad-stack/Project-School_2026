@@ -244,3 +244,27 @@ def get_record_assessments(customer_id, record_id):
         return [serialize_assessment(row) for row in cursor.fetchall()]
     finally:
         connection.close()
+
+def update_customer_flag(customer_id, is_flagged, reason=None):
+    connection = connect()
+    try:
+        cursor = connection.cursor()
+        cursor.execute(
+            "SELECT customer_id FROM customers WHERE customer_id=%s",
+            (customer_id,)
+        )
+        if cursor.fetchone() is None:
+            return None
+
+        flagged_at = datetime.now(timezone.utc) if is_flagged else None
+
+        cursor.execute("""
+            UPDATE customers
+            SET is_flagged=%s, flag_reason=%s, flagged_at=%s
+            WHERE customer_id=%s
+        """, (is_flagged, reason if is_flagged else None, flagged_at, customer_id))
+
+        connection.commit()
+        return True
+    finally:
+        connection.close()

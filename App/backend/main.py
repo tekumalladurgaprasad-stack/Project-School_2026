@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from mysql.connector import Error as MySQLError
 from schemas import CustomerRecord, FinancialRecord
 from uuid import UUID
-from pydantic import ValidationError
+from pydantic import ValidationError, BaseModel, Field
 from schemas import Prediction
 from database import (
     FIELD_NAMES,
@@ -16,7 +16,8 @@ from database import (
     get_customer_record,
     get_customer_assessments,
     get_record_assessments,
-    add_assessment
+    add_assessment,
+    update_customer_flag
 )
 import httpx
 
@@ -247,3 +248,33 @@ def portfolio_assessments():
         return {"assessments": list_assessments({})}
     except MySQLError:
         raise HTTPException(status_code=500, detail="Unable to fetch assessment history.")
+
+class CustomerFlagInput(BaseModel):
+    is_flagged: bool
+    reason: str | None = Field(default=None, max_length=1000)
+
+
+@app.put("/customers/{customer_id}/flag")
+def set_customer_flag(customer_id: str, data: CustomerFlagInput):
+    if data.is_flagged and not (data.reason or "").strip():
+        raise HTTPException(422, "A reason is required when flagging a customer.")
+
+    try:
+        result = update_customer_flag(
+            customer_id,
+            data.is_flagged,
+            data.reason.strip() if data.reason else None
+        )
+
+        if result is None:
+            raise HTTPException(404, "Customer not found.")
+
+        return {
+            "success": True,
+            "customer_id": customer_id,
+            "is_flagged": data.is_flagged,
+            "message": "Customer flagged." if data.is_flagged else "Customer unflagged."
+        }
+
+    except MySQLError:
+        raise HTTPException(503, "Unable to update customer flag.")
