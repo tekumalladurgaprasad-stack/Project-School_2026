@@ -88,6 +88,94 @@
         target.classList.toggle("customer-error", isError);
     }
 
+    function renderBarChart(container, title, items, formatter = value => value.toLocaleString("en-IN")) {
+        const card = element("article", undefined, "customer-chart-card");
+        card.append(element("h4", title));
+
+        if (!items.length) {
+            card.append(element("p", "Not enough saved data to display this chart.", "empty"));
+            container.append(card);
+            return;
+        }
+
+        const max = Math.max(...items.map(item => item.value), 1);
+        const rows = element("div", undefined, "customer-chart-rows");
+
+        for (const item of items) {
+            const row = element("div", undefined, "customer-chart-row");
+            const label = element("div", undefined, "customer-chart-label");
+            label.append(
+                element("span", item.label),
+                element("strong", formatter(item.value))
+            );
+
+            const track = element("div", undefined, "customer-chart-track");
+            const bar = element("span", undefined, "customer-chart-bar");
+            bar.style.width = Math.max(item.value > 0 ? 2 : 0, item.value / max * 100) + "%";
+            track.append(bar);
+            row.append(label, track);
+            rows.append(row);
+        }
+
+        card.append(rows);
+        container.append(card);
+    }
+
+    function renderCustomerGraphs(container, records, assessments) {
+        container.replaceChildren();
+
+        const sortedRecords = [...records].sort((a, b) =>
+            String(a.record_date || a.created_at || "").localeCompare(
+                String(b.record_date || b.created_at || "")
+            )
+        ).slice(-8);
+
+        const recordLabel = (record, index) =>
+            String(record.record_date || record.created_at || ("Record " + (index + 1))).slice(0, 10);
+
+        const paymentItems = sortedRecords.map((record, index) => ({
+            label: recordLabel(record, index),
+            value: Array.from({length: 6}, (_, i) =>
+                Number(record["PAY_AMT" + (i + 1)]) || 0
+            ).reduce((sum, value) => sum + value, 0)
+        }));
+
+        const billItems = sortedRecords.map((record, index) => ({
+            label: recordLabel(record, index),
+            value: Array.from({length: 6}, (_, i) =>
+                Number(record["BILL_AMT" + (i + 1)]) || 0
+            ).reduce((sum, value) => sum + value, 0)
+        }));
+
+        const sortedAssessments = [...assessments].sort((a, b) =>
+            String(a.created_at || "").localeCompare(String(b.created_at || ""))
+        ).slice(-8);
+
+        const assessmentItems = sortedAssessments.map((assessment, index) => ({
+            label: String(assessment.created_at || ("Assessment " + (index + 1))).slice(0, 10),
+            value: Math.max(0, Number(assessment.probability) || 0) * 100
+        }));
+
+        renderBarChart(
+            container,
+            "Total payments across six months · per record",
+            paymentItems,
+            value => "₹" + value.toLocaleString("en-IN", {maximumFractionDigits: 0})
+        );
+        renderBarChart(
+            container,
+            "Total billed amount across six months · per record",
+            billItems,
+            value => "₹" + value.toLocaleString("en-IN", {maximumFractionDigits: 0})
+        );
+        renderBarChart(
+            container,
+            "Default probability · assessment history",
+            assessmentItems,
+            value => value.toFixed(2) + "%"
+        );
+    }
+
     const customerButton = element("button", "Customers");
     customerButton.dataset.view = "customers";
     nav.append(customerButton);
@@ -467,6 +555,7 @@
         customerActions.className = "customer-action-select";
         customerActions.setAttribute("aria-label", "Customer actions");
         customerActions.add(new Option("Customer actions", ""));
+        customerActions.add(new Option("View graphs", "graphs"));
         if (customer.is_flagged) {
             customerActions.add(new Option("Unflag customer", "unflag"));
         } else {
@@ -476,6 +565,12 @@
             const action = customerActions.value;
             customerActions.value = "";
             if (!action) return;
+
+            if (action === "graphs") {
+                graphsPanel.hidden = false;
+                graphsPanel.scrollIntoView({behavior: "smooth", block: "nearest"});
+                return;
+            }
 
             if (action === "flag") {
                 byId("customerFlagReason").value = "";
@@ -526,6 +621,25 @@
         );
 
         details.append(summary);
+
+        const graphsPanel = element("section", undefined, "customer-graphs");
+        graphsPanel.hidden = true;
+        const graphsHeader = element("div", undefined, "customer-graphs-header");
+        const graphsIntro = element("div");
+        graphsIntro.append(
+            element("h3", "Customer graphs"),
+            element("p", "Trends from this customer's saved repayment records and assessments.")
+        );
+        const hideGraphs = element("button", "Hide graphs", "secondary");
+        hideGraphs.addEventListener("click", () => {
+            graphsPanel.hidden = true;
+        });
+        graphsHeader.append(graphsIntro, hideGraphs);
+        const graphGrid = element("div", undefined, "customer-graph-grid");
+        renderCustomerGraphs(graphGrid, records, assessments);
+        graphsPanel.append(graphsHeader, graphGrid);
+        details.append(graphsPanel);
+
         details.append(element("h3", "Repayment history"));
 
         if (!records.length) {
