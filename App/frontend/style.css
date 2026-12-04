@@ -821,9 +821,10 @@ footer { margin-top:28px; padding-top:15px; border-top:1px solid var(--line); co
 
 
 /* Case investigation workflow */
-.case-workflow-editor {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+ .case-workflow-editor {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
     gap: 10px 14px;
     margin: 20px 0;
     padding: 18px;
@@ -843,8 +844,7 @@ footer { margin-top:28px; padding-top:15px; border-top:1px solid var(--line); co
     resize: vertical;
 }
 .case-workflow-editor button {
-    align-self: end;
-    justify-self: start;
+    align-self: flex-start;
 }
 .case-workflow-editor label:nth-of-type(5),
 .case-workflow-editor label:nth-of-type(6),
@@ -863,6 +863,6 @@ footer { margin-top:28px; padding-top:15px; border-top:1px solid var(--line); co
 }
 #customerPicker { width: 100%; }
 @media(max-width:650px) {
-    .case-workflow-editor { grid-template-columns: 1fr; padding: 14px; }
-    .case-workflow-editor > * { grid-column: 1 / -1 !important; }
+    .case-workflow-editor { padding: 14px; }
+    .case-workflow-editor button { width: 100%; }
 }
