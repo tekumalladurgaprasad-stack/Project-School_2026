@@ -111,7 +111,7 @@
 
             const track = element("div", undefined, "customer-chart-track");
             const bar = element("span", undefined, "customer-chart-bar");
-            bar.style.width = Math.max(item.value > 0 ? 2 : 0, item.value / max * 100) + "%";
+            bar.style.width = Math.max(0, item.value / max * 100) + "%";
             track.append(bar);
             row.append(label, track);
             rows.append(row);
@@ -160,7 +160,7 @@
             container,
             "Total payments across six months · per record",
             paymentItems,
-            value => "₹" + value.toLocaleString("en-IN", {maximumFractionDigits: 0})
+            value => value.toLocaleString("en-IN", {maximumFractionDigits: 0})
         );
         renderBarChart(
             container,
