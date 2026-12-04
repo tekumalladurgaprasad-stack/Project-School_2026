@@ -549,6 +549,7 @@ function renderPrediction(detail, item) {
             node("p", Object.entries(prediction.features).map(([key, value]) => key + " = " + value).join(" · ")));
         detail.append(result);
     }
+    if (item.status === "Resolved") return;
     const editor = node("details", undefined, "prediction-editor");
     editor.open = previous.length === 0;
     editor.append(node("summary", "Enter financial features and predict"));
