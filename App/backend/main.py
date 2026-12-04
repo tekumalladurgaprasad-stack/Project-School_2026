@@ -35,11 +35,14 @@ app.add_middleware(
 )
 from prediction_service import get_prediction
 
+class CustomerRegistration(FinancialRecord):
+    name: str = Field(min_length=1, max_length=120)
+
 @app.post("/customers")
-def create_customer(customer_data: FinancialRecord, registration_key: UUID | None = Header(default=None)):
+def create_customer(customer_data: CustomerRegistration, registration_key: UUID | None = Header(default=None)):
     try:
         customer_id, record_id = register_customer(
-            customer_data.model_dump(), registration_key
+            customer_data.model_dump(exclude={"name"}), registration_key, customer_data.name.strip()
         )
 
         return {
