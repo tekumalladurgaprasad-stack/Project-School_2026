@@ -450,3 +450,47 @@ button:disabled { opacity:.55; cursor:wait; }
     stroke: #fff;
     stroke-width: 1.5;
 }
+
+.customer-page > .panel,
+.customer-details {
+    margin-top: 18px;
+}
+
+.customer-page #customerSearch {
+    width: min(420px, 100%);
+    margin: 8px 0 16px;
+}
+
+.customer-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+    margin: 16px 0;
+}
+
+.customer-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.customer-field input,
+.customer-field select {
+    width: 100%;
+    min-width: 0;
+}
+
+#customerDialog .actions,
+#customerFlagDialog .actions {
+    justify-content: flex-end;
+}
+
+@media(max-width: 650px) {
+    .customer-form-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
