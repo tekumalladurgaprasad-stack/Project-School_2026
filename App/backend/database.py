@@ -61,7 +61,7 @@ def initialize_tables(connection):
         cursor.execute("CREATE TABLE IF NOT EXISTS counters (name VARCHAR(40) PRIMARY KEY, sequence_value BIGINT NOT NULL)")
         columns = ", ".join(f"`{name}` BIGINT NOT NULL" for name in FIELD_NAMES)
         cursor.execute(f"""CREATE TABLE IF NOT EXISTS customers (
-            customer_id VARCHAR(20) PRIMARY KEY, registration_key CHAR(36) UNIQUE NULL, {columns},
+            customer_id VARCHAR(20) PRIMARY KEY, registration_key CHAR(36) UNIQUE NULL, name VARCHAR(120) NULL, {columns},
             created_at TIMESTAMP(6) NOT NULL)""")
         cursor.execute(f"""CREATE TABLE IF NOT EXISTS customer_records (
             record_id CHAR(36) PRIMARY KEY, customer_id VARCHAR(20) NOT NULL, {columns}, created_at TIMESTAMP(6) NOT NULL,
@@ -105,7 +105,7 @@ def generate_customer_id(cursor):
     return f"CG{sequence:06d}"
 
 
-def register_customer(data, registration_key=None):
+def register_customer(data, registration_key=None, name=None):
     connection = connect()
     try:
         cursor = connection.cursor(dictionary=True)
@@ -115,14 +115,16 @@ def register_customer(data, registration_key=None):
             cursor.execute("SELECT * FROM customers WHERE registration_key=%s", (key,))
             existing = cursor.fetchone()
         if existing:
-            if any(existing[name] != data[name] for name in FIELD_NAMES):
+            if any(existing[field] != data[field] for field in FIELD_NAMES) or (name and existing.get("name") not in (None, name)):
                 raise ValueError("This registration was already submitted with different details.")
             customer_id = existing["customer_id"]
+            if name and not existing.get("name"):
+                cursor.execute("UPDATE customers SET name=%s WHERE customer_id=%s", (name, customer_id))
         else:
             customer_id = generate_customer_id(cursor)
-            columns = ", ".join(["customer_id", "registration_key"] + [f"`{name}`" for name in FIELD_NAMES] + ["created_at"])
-            placeholders = ", ".join(["%s"] * (len(FIELD_NAMES) + 3))
-            cursor.execute(f"INSERT INTO customers ({columns}) VALUES ({placeholders})", [customer_id, key, *values(data), datetime.now(timezone.utc)])
+            columns = ", ".join(["customer_id", "registration_key", "name"] + [f"`{field}`" for field in FIELD_NAMES] + ["created_at"])
+            placeholders = ", ".join(["%s"] * (len(FIELD_NAMES) + 4))
+            cursor.execute(f"INSERT INTO customers ({columns}) VALUES ({placeholders})", [customer_id, key, name, *values(data), datetime.now(timezone.utc)])
         cursor.execute("SELECT record_id FROM customer_records WHERE customer_id=%s ORDER BY created_at LIMIT 1", (customer_id,))
         record = cursor.fetchone()
         if record:
