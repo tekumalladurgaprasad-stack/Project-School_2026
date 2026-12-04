@@ -3,6 +3,7 @@ let cases = [];
 let pending = false;
 let requestId;
 let acceptedRequest = null;
+let customerDirectory = [];
 const currency = new Intl.NumberFormat("en-IN", {style: "currency", currency: "INR"});
 
 const noticeObserver = new MutationObserver(records => {
@@ -34,14 +35,14 @@ function styleNotice(target) {
 document.querySelectorAll('[role="status"], #message').forEach(styleNotice);
 noticeObserver.observe(document.body, {subtree:true, childList:true, characterData:true});
 function caseAge(item) {
-    if (item.status === "Closed") return "Resolved";
+    if (item.status === "Resolved") return "Resolved";
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const days = Math.floor((today - new Date(item.due_date + "T00:00:00")) / 86400000);
     return days > 0 ? days + " days overdue" : days === 0 ? "Due today" : "Due " + item.due_date;
 }
 function daysOverdue(item) {
-    if (item.status === "Closed") return 0;
+    if (item.status === "Resolved") return 0;
     const due = new Date(item.due_date + "T00:00:00");
     const today = new Date(); today.setHours(0, 0, 0, 0);
     return Math.max(0, Math.floor((today - due) / 86400000));
@@ -50,11 +51,7 @@ function latestPrediction(item) {
     return (item.predictions || []).at(-1);
 }
 function priority(item) {
-    const prediction = latestPrediction(item);
-    let score = daysOverdue(item) + Math.min(10, Number(item.amount) / 10000);
-    if (item.issue === "Hardship request") score += 3;
-    if (prediction && Math.abs(prediction.probability - prediction.threshold) < 0.08) score += 4;
-    return score >= 12 ? "High" : score >= 6 ? "Watch" : "Routine";
+    return item.priority || "Medium";
 }
 async function api(path, options) {
     if (!apiBase) throw new Error("Set the FastAPI backend URL in config.js to connect this workspace.");
@@ -77,12 +74,13 @@ async function loadCases() {
     byId("refresh").disabled = true;
     byId("connection").textContent = "Loading…";
     try {
-        const [data, records, risk] = await Promise.all([api("/cases"), api("/cases/portfolio"), api("/assessments")]);
+        const [data, records, risk, customerData] = await Promise.all([api("/cases"), api("/cases/portfolio"), api("/assessments"), api("/customers")]);
         portfolio = records;
         assessments = risk.assessments;
         
-        cases = data.cases; caseVersion++;const customerIds = Array.isArray(records.customer_ids) ? records.customer_ids : [];
-        byId("customerIds").replaceChildren(...customerIds.map(id => new Option(id, id)));
+        cases = data.cases; caseVersion++;
+        customerDirectory = customerData.customers || [];
+        populateCustomerSelect();
         render();
         await loadRequests();
         byId("connection").textContent = "Connected";
@@ -94,18 +92,18 @@ async function loadCases() {
         byId("refresh").disabled = false;
     }
 }
-async function saveAction(item, action, note) {
+async function saveAction(item, action, note = null, extra = {}) {
     if (pending) return;
     pending = true;
     document.querySelectorAll("#caseDetail button").forEach(button => button.disabled = true);
     try {
         const result = await api("/cases/" + encodeURIComponent(item.id) + "/actions", {
             method: "POST", headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({action, note, revision: item.revision})
+            body: JSON.stringify({action, note, revision: item.revision, ...extra})
         });
         cases = cases.map(current => current.id === item.id ? result.case : current); caseVersion++;
         render();
-        byId("message").textContent = ({close:"Case closed and resolution saved.", note:"Investigation note saved.", flag:"Case flagged.", unflag:"Flag removed."})[action];
+        byId("message").textContent = ({resolve:"Case resolved and resolution saved.", note:"Investigation note saved.", status:"Case status updated.", flag:"Case flagged.", unflag:"Flag removed."})[action];
     } catch (error) {
         byId("message").textContent = error.message;
     } finally {
@@ -130,6 +128,16 @@ function node(tag, text, className) {
     if (text !== undefined) result.textContent = text;
     if (className) result.className = className;
     return result;
+}
+function populateCustomerSelect() {
+    const select = byId("customerId");
+    const selectedValue = select.value;
+    select.replaceChildren(new Option("Choose a customer…", ""));
+    customerDirectory.forEach(customer => {
+        const label = (customer.name || "Unnamed customer") + " · " + customer.customer_id;
+        select.add(new Option(label, customer.customer_id));
+    });
+    if (selectedValue) select.value = selectedValue;
 }
 function render() {
     const customerPage = byId("customerPage");
@@ -161,7 +169,7 @@ function render() {
     byId("insights").hidden = view !== "insights";
     document.querySelector(".content").hidden = overview || view === "insights";
     if (overview) {
-        const open = cases.filter(item => item.status !== "Closed");
+        const open = cases.filter(item => item.status !== "Resolved");
         byId("openCount").textContent = open.length;
         byId("closedCount").textContent = cases.length - open.length;
         byId("flaggedCount").textContent = cases.filter(item => item.is_flagged).length;
@@ -196,7 +204,7 @@ function render() {
         return;
     }
     const filtered = queue ? queueResult.cases : cases.filter(item =>
-        view === "closed" ? item.status === "Closed" : ["Open", "In Progress"].includes(item.status));
+        view === "closed" ? item.status === "Resolved" : ["Open", "Under Investigation", "Awaiting Follow-up"].includes(item.status));
     const total = queue ? queueResult.total : filtered.length;
     const start = page * 100;
     byId("range").textContent = total ? (start + 1) + "–" + Math.min(total,start + 100) + " of " + total : "0 cases";
@@ -213,9 +221,9 @@ function render() {
         const top = node("div", undefined, "case-top");
         top.append(node("strong", item.name), node("span", item.issue, "tag"));
         button.append(top, node("p", item.id + " · " + currency.format(item.amount)));
-        if (item.status === "Closed") {
-            const resolution = item.events.findLast(event => event.text.startsWith("Closed — "));
-            button.append(node("p", item.closed_at ? "Closed " + item.closed_at.slice(0,10) + " · " + item.resolution_note : resolution ? "Closed " + resolution.at.slice(0,10) + " · " + resolution.text.slice("Closed — ".length) : "Closed · Resolution unavailable"));
+        if (item.status === "Resolved") {
+            const resolution = item.events.findLast(event => event.text.startsWith("Resolved — "));
+            button.append(node("p", item.closed_at ? "Resolved " + item.closed_at.slice(0,10) + " · " + item.resolution_note : resolution ? "Resolved " + resolution.at.slice(0,10) + " · " + resolution.text.slice("Resolved — ".length) : "Resolved · Resolution unavailable"));
         } else {
             button.append(node("p", item.status + " · Opened " + item.created_at.slice(0,10) + " · " + caseAge(item)));
             if (item.is_flagged) button.append(node("span", "Flagged for review", "tag"));
@@ -241,7 +249,7 @@ function render() {
     if (!filtered.length) list.append(node("p", from && through && from > through && queue ? "The end date must follow the start date." : "No cases match this view.", "empty"));
 }
 function statusCounts() {
-    return ["Open", "In Progress", "Closed"].map(status => [status, cases.filter(item => item.status === status).length]);
+    return ["Open", "Under Investigation", "Awaiting Follow-up", "Resolved"].map(status => [status, cases.filter(item => item.status === status).length]);
 }
 function renderBars(targetId, rows) {
     const target = typeof targetId === "string" ? byId(targetId) : targetId;
@@ -267,7 +275,7 @@ function renderInsights() {
     const statuses = statusCounts();
     const outcomes = [["No Default", predictions.filter(item => item.prediction === 0).length], ["Default", predictions.filter(item => item.prediction === 1).length]];
     const bands = [["Below 17.79%", predictions.filter(item => item.probability < 0.1779).length], ["17.79–50%", predictions.filter(item => item.probability >= 0.1779 && item.probability < 0.5).length], ["50%+", predictions.filter(item => item.probability >= 0.5).length]];
-    const issueAmounts = ["Payment mismatch", "Hardship request", "Missing information"].map(issue => [issue, cases.filter(item => item.status !== "Closed" && item.issue === issue).reduce((sum, item) => sum + Number(item.amount), 0)]);
+    const issueAmounts = ["Payment mismatch", "Hardship request", "Missing information"].map(issue => [issue, cases.filter(item => item.status !== "Resolved" && item.issue === issue).reduce((sum, item) => sum + Number(item.amount), 0)]);
     renderBars("statusChart", statuses);
     renderBars("probabilityChart", bands);
     const issueAmountRows = issueAmounts.map(([label, amount]) => [label, Math.round(amount)]);
@@ -297,33 +305,74 @@ function renderDetail(item) {
         evidence.append(node("strong", title), node("span", description));
         detail.append(evidence);
     }
-    if (item.status !== "Closed") {
-        const noteLabel = node("label", "Investigation or resolution note");
-        noteLabel.htmlFor = "note";
+    if (item.status !== "Resolved") {
+        const workflow = node("div", undefined, "case-workflow-editor");
+        const statusLabel = node("label", "Case status");
+        const statusSelect = document.createElement("select");
+        ["Open", "Under Investigation", "Awaiting Follow-up"].forEach(value => statusSelect.add(new Option(value, value)));
+        statusSelect.value = item.status;
+        const statusButton = node("button", "Update status", "secondary");
+        statusButton.onclick = () => saveAction(item, "status", null, {status: statusSelect.value});
+
+        const priorityLabel = node("label", "Priority");
+        const prioritySelect = document.createElement("select");
+        ["Low", "Medium", "High"].forEach(value => prioritySelect.add(new Option(value, value)));
+        prioritySelect.value = item.priority || "Medium";
+        const followLabel = node("label", "Follow-up date");
+        const followDate = document.createElement("input");
+        followDate.type = "date";
+        followDate.min = "1000-01-01";
+        followDate.value = item.follow_up_date || "";
+        const saveDetails = node("button", "Save priority / follow-up", "secondary");
+        saveDetails.onclick = async () => {
+            saveDetails.disabled = true;
+            try {
+                const result = await api("/cases/" + encodeURIComponent(item.id), {
+                    method: "PUT", headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({revision: item.revision, priority: prioritySelect.value, follow_up_date: followDate.value || null})
+                });
+                cases = cases.map(current => current.id === item.id ? result.case : current); caseVersion++;
+                render();
+                byId("message").textContent = "Case details updated.";
+            } catch (error) { byId("message").textContent = error.message; }
+            finally { saveDetails.disabled = false; }
+        };
+
+        const noteLabel = node("label", "Investigation note");
         const note = node("textarea");
-        note.id = "note";
-        note.placeholder = "Record your findings or explain the resolution.";
+        note.placeholder = "Add a dated investigation note…";
         note.maxLength = 1000;
-        const actions = node("div", undefined, "actions");
-        const save = node("button", "Save investigation note", "primary");
-        const close = node("button", "Close case", "secondary");
-        save.onclick = () => {
+        const saveNote = node("button", "Add investigation note", "primary");
+        saveNote.onclick = () => {
             if (!note.value.trim()) { note.focus(); return; }
             saveAction(item, "note", note.value.trim());
         };
-        close.onclick = () => {
-            if (!note.value.trim()) { byId("message").textContent = "Add a resolution note before closing the case."; return; }
-            saveAction(item, "close", note.value.trim());
+
+        const resolveLabel = node("label", "Resolution category");
+        const resolveSelect = document.createElement("select");
+        resolveSelect.add(new Option("Choose a category…", ""));
+        ["Payment received", "Payment arrangement discussed", "Concern not substantiated", "Customer contacted", "Other"].forEach(value => resolveSelect.add(new Option(value, value)));
+        const resolutionNote = node("textarea");
+        resolutionNote.placeholder = "Briefly explain how the case was resolved…";
+        resolutionNote.maxLength = 1000;
+        const resolveButton = node("button", "Resolve case", "primary");
+        resolveButton.onclick = () => {
+            if (!resolveSelect.value || !resolutionNote.value.trim()) {
+                byId("message").textContent = "Choose a resolution category and enter a resolution note.";
+                return;
+            }
+            saveAction(item, "resolve", resolutionNote.value.trim(), {resolution_category: resolveSelect.value});
         };
-        const flag = node("button", item.is_flagged ? "Unflag" : "Flag for review", "secondary");
-        flag.onclick = () => {
-            if (!note.value.trim()) { byId("message").textContent = "Add a reason in the note field."; return; }
-            saveAction(item, item.is_flagged ? "unflag" : "flag", note.value.trim());
-        };
-        actions.append(save, flag, close);
-        detail.append(noteLabel, note, actions);
+
+        const flag = node("button", item.is_flagged ? "Remove case flag" : "Flag case for review", "secondary");
+        flag.onclick = () => saveAction(item, item.is_flagged ? "unflag" : "flag", item.is_flagged ? null : note.value.trim());
+
+        workflow.append(statusLabel, statusSelect, statusButton, priorityLabel, prioritySelect,
+            followLabel, followDate, saveDetails, noteLabel, note, saveNote,
+            resolveLabel, resolveSelect, resolutionNote, resolveButton, flag);
+        detail.append(workflow);
     }
-    if (item.resolution_note) detail.append(node("p", "Resolution · " + item.resolution_note + " · " + item.closed_at));
+    if (item.resolution_note) detail.append(node("p", "Resolution · " + (item.resolution_category || "Other") + " · " + item.resolution_note + " · " + (item.closed_at || "")));
     if (item.is_flagged) detail.append(node("p", "Flag reason · " + item.flag_reason));
     loadHistory(detail, item);
     renderPrediction(detail, item);
@@ -409,10 +458,12 @@ byId("bulkForm").onsubmit = async event => {
 byId("refresh").onclick = loadCases;
 byId("newCase").onclick = () => {
     acceptedRequest = null;
-    byId("customerId").readOnly = false;
+    byId("customerId").disabled = false;
     byId("issue").disabled = false;
     requestId = crypto.randomUUID();
     byId("createForm").reset();
+    populateCustomerSelect();
+    byId("priority").value = "Medium";
     byId("dueDate").value = new Date().toISOString().slice(0, 10);
     byId("createMessage").textContent = "";
     byId("createDialog").showModal();
@@ -430,11 +481,15 @@ byId("createForm").onsubmit = async event => {
         return;
     }
     data.amount = Number(data.amount);
+    const selectedCustomer = customerDirectory.find(customer => customer.customer_id === data.customer_id);
+    data.name = selectedCustomer?.name || ("Customer " + data.customer_id);
+    data.follow_up_date = data.follow_up_date || null;
     data.request_id = requestId;
     if (acceptedRequest) {
         data.customer_request_id = acceptedRequest.request_id;
         data.customer_id = acceptedRequest.customer_id;
         data.issue = acceptedRequest.issue;
+        data.name = acceptedRequest.customer_name || ("Customer " + acceptedRequest.customer_id);
     }
     byId("saveCase").disabled = byId("cancelCreate").disabled = true;
     byId("createMessage").textContent = "Saving…";
@@ -571,7 +626,7 @@ async function loadRequests() {
         list.replaceChildren();
         for (const request of data.requests) {
             const card = node("article", undefined, "evidence");
-            card.append(node("strong", request.customer_id + " · " + request.issue),
+            card.append(node("strong", (request.customer_name || request.customer_id) + " · " + request.customer_id + " · " + request.issue),
                 node("p", request.description), node("p", request.evidence || ""),
                 node("p", request.request_id + " · " + request.status));
             const actions = node("div", undefined, "actions");
@@ -596,9 +651,10 @@ async function loadRequests() {
                 button.onclick = () => {
                     byId("newCase").click();
                     acceptedRequest = request;
-                    byId("customerId").readOnly = true;
+                    byId("customerId").disabled = true;
                     byId("issue").disabled = true;
                     byId("customerId").value = request.customer_id;
+                    byId("borrower").value = request.customer_name || ("Customer " + request.customer_id);
                     byId("issue").value = request.issue;
                     byId("evidence").value = request.evidence || request.description;
                 };
@@ -613,6 +669,15 @@ async function loadRequests() {
     } catch (error) { list.textContent = error.message; }
 }
 byId("requestStatus").onchange = loadRequests;
+
+window.addEventListener("crediguard:new-case", event => {
+    byId("newCase").click();
+    const customerId = event.detail?.customer_id;
+    if (customerId) {
+        byId("customerId").value = customerId;
+        byId("customerId").disabled = true;
+    }
+});
 
 
 async function fetchQueue(params, key) {
