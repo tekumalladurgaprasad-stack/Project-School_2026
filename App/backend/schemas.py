@@ -1,3 +1,4 @@
+from datetime import date
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
 
@@ -40,3 +41,8 @@ class Prediction(BaseModel):
     probability: float = Field(ge=0, le=1)
     threshold: float = Field(ge=0, le=1)
     result: Literal["Default", "No Default"]
+
+
+class FinancialRecord(CustomerRecord):
+    # Missing dates remain explicitly unknown for older API clients.
+    record_date: date | None = Field(default=None, ge=date(1000, 1, 1))

@@ -1,11 +1,12 @@
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from mysql.connector import Error as MySQLError
-from schemas import CustomerRecord
+from schemas import CustomerRecord, FinancialRecord
 from uuid import UUID
 from pydantic import ValidationError
 from schemas import Prediction
 from database import (
+    FIELD_NAMES,
     register_customer,
     list_assessments,
     get_customers,
@@ -23,6 +24,8 @@ from servicing import router as servicing_router
 
 app = FastAPI(title="CrediGuard")
 app.include_router(servicing_router)
+from customer_requests import router as requests_router
+app.include_router(requests_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -32,7 +35,7 @@ app.add_middleware(
 from prediction_service import get_prediction
 
 @app.post("/customers")
-def create_customer(customer_data: CustomerRecord, registration_key: UUID | None = Header(default=None)):
+def create_customer(customer_data: FinancialRecord, registration_key: UUID | None = Header(default=None)):
     try:
         customer_id, record_id = register_customer(
             customer_data.model_dump(), registration_key
@@ -73,11 +76,7 @@ def create_assessment(customer_id: str, record_id: str):
         if record is None:
             raise HTTPException(status_code=404, detail="Customer record not found.")
 
-        features = {
-            key: value
-            for key, value in record.items()
-            if key not in ("_id", "customer_id")
-        }
+        features = {key: record[key] for key in FIELD_NAMES}
 
         prediction = get_prediction(features)
 
@@ -107,7 +106,7 @@ def create_assessment(customer_id: str, record_id: str):
         raise HTTPException(status_code=500, detail="Database operation failed.")
 
 @app.post("/customers/{customer_id}/records")
-def create_customer_record(customer_id: str, record_data: CustomerRecord):
+def create_customer_record(customer_id: str, record_data: FinancialRecord):
     try:
         record_id = add_customer_record(
             customer_id,

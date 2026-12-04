@@ -76,11 +76,12 @@ def initialize_tables(connection):
             issue VARCHAR(40) NOT NULL, amount DECIMAL(15,2) NOT NULL, due_date DATE NOT NULL, evidence TEXT NOT NULL,
             team VARCHAR(40) NOT NULL DEFAULT '', status VARCHAR(20) NOT NULL, revision INT NOT NULL DEFAULT 0,
             predictions JSON NOT NULL, events JSON NOT NULL, created_at TIMESTAMP(6) NOT NULL)""")
-        cursor.execute("SHOW COLUMNS FROM servicing_cases LIKE 'customer_id'")
-        if not cursor.fetchone():
-            cursor.execute("""ALTER TABLE servicing_cases ADD customer_id VARCHAR(20) NULL,
-                ADD CONSTRAINT cases_customer_fk FOREIGN KEY (customer_id) REFERENCES customers(customer_id)""")
-        cursor.execute("UPDATE servicing_cases SET status='Under investigation' WHERE status='Assigned'")
+        migration = Path(__file__).with_name("migrations") / "001_servicing.sql"
+        for statement in migration.read_text(encoding="utf-8").split(";"):
+            if statement.strip():
+                cursor.execute(statement)
+                if cursor.with_rows:
+                    cursor.fetchall()
         connection.commit()
     finally:
         cursor.close()
@@ -125,9 +126,9 @@ def register_customer(data, registration_key=None):
             record_id = record["record_id"]
         else:
             record_id = str(uuid.uuid4())
-            columns = ", ".join(["record_id", "customer_id"] + [f"`{name}`" for name in FIELD_NAMES] + ["created_at"])
-            placeholders = ", ".join(["%s"] * (len(FIELD_NAMES) + 3))
-            cursor.execute(f"INSERT INTO customer_records ({columns}) VALUES ({placeholders})", [record_id, customer_id, *values(data), datetime.now(timezone.utc)])
+            columns = ", ".join(["record_id", "customer_id"] + [f"`{name}`" for name in FIELD_NAMES] + ["created_at", "record_date"])
+            placeholders = ", ".join(["%s"] * (len(FIELD_NAMES) + 4))
+            cursor.execute(f"INSERT INTO customer_records ({columns}) VALUES ({placeholders})", [record_id, customer_id, *values(data), datetime.now(timezone.utc), data.get("record_date")])
         connection.commit()
         return customer_id, record_id
     finally:
@@ -162,9 +163,9 @@ def add_customer_record(customer_id, data):
         if cursor.fetchone() is None:
             return None
         record_id = str(uuid.uuid4())
-        columns = ", ".join(["record_id", "customer_id"] + [f"`{name}`" for name in FIELD_NAMES] + ["created_at"])
-        placeholders = ", ".join(["%s"] * (len(FIELD_NAMES) + 3))
-        cursor.execute(f"INSERT INTO customer_records ({columns}) VALUES ({placeholders})", [record_id, customer_id, *values(data), datetime.now(timezone.utc)])
+        columns = ", ".join(["record_id", "customer_id"] + [f"`{name}`" for name in FIELD_NAMES] + ["created_at", "record_date"])
+        placeholders = ", ".join(["%s"] * (len(FIELD_NAMES) + 4))
+        cursor.execute(f"INSERT INTO customer_records ({columns}) VALUES ({placeholders})", [record_id, customer_id, *values(data), datetime.now(timezone.utc), data.get("record_date")])
         connection.commit()
         return record_id
     finally:

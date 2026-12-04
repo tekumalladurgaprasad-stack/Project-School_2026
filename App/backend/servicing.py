@@ -2,11 +2,12 @@
 from datetime import date, datetime, timezone
 import csv
 import io
+import hashlib
 import json
 from typing import Literal
-from uuid import UUID, uuid5
+from uuid import UUID, uuid5, NAMESPACE_URL
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from mysql.connector import Error as MySQLError
 from pydantic import BaseModel, ConfigDict, Field, field_validator, ValidationError
 
@@ -22,6 +23,7 @@ class CaseInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     request_id: UUID
     customer_id: str = Field(min_length=1, max_length=20)
+    customer_request_id: UUID | None = None
     name: str = Field(min_length=1, max_length=120)
     issue: Literal["Payment mismatch", "Hardship request", "Missing information"]
     amount: float = Field(gt=0, le=1000000000, allow_inf_nan=False)
@@ -39,7 +41,7 @@ class CaseInput(BaseModel):
 class CaseAction(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     revision: int = Field(ge=0)
-    action: Literal["note", "close"]
+    action: Literal["note", "close", "flag", "unflag"]
     note: str = Field(min_length=1, max_length=1000)
 
 class CasePredictionInput(BaseModel):
@@ -61,14 +63,39 @@ def serialize(row):
 
 
 @router.get("")
-def list_cases():
+def list_cases(search: str = "", issue: str = "", start: date | None = None,
+               end: date | None = None, page: int | None = Query(default=None, ge=1)):
+    if start and end and start > end:
+        raise HTTPException(422, "End date must follow start date.")
+    where = ["1=1"]
+    args = []
+    if search:
+        where.append("(LOCATE(%s,c.case_id)>0 OR LOCATE(%s,c.name)>0)")
+        args.extend([search, search])
+    if issue:
+        where.append("c.issue=%s")
+        args.append(issue)
+    if start or end:
+        dates = ["r.customer_id=c.customer_id", "r.record_date IS NOT NULL"]
+        if start:
+            dates.append("r.record_date>=%s")
+            args.append(start)
+        if end:
+            dates.append("r.record_date<=%s")
+            args.append(end)
+        where.append("EXISTS (SELECT 1 FROM customer_records r WHERE " + " AND ".join(dates) + ")")
     connection = connect()
     try:
         cursor = connection.cursor(dictionary=True)
-        cursor.execute("SELECT * FROM servicing_cases ORDER BY created_at DESC")
-        return {"cases": [serialize(row) for row in cursor.fetchall()]}
-    except MySQLError as exc:
-        raise HTTPException(503, "Unable to load cases. Check the MySQL connection.") from exc
+        clause = " FROM servicing_cases c WHERE " + " AND ".join(where)
+        cursor.execute("SELECT COUNT(*) AS total" + clause, args)
+        total = cursor.fetchone()["total"]
+        query = "SELECT c.*" + clause + " ORDER BY c.created_at DESC,c.case_id"
+        if page is not None:
+            query += " LIMIT 100 OFFSET %s"
+            args.append((page - 1) * 100)
+        cursor.execute(query, args)
+        return {"cases": [serialize(row) for row in cursor.fetchall()], "total": total}
     finally:
         connection.close()
 
@@ -78,26 +105,37 @@ def portfolio():
     connection = connect()
     try:
         cursor = connection.cursor(dictionary=True)
-        cursor.execute("""SELECT DISTINCT customer_id, DATE(created_at) AS record_date
-                          FROM customer_records""")
+        cursor.execute("""SELECT DISTINCT customer_id, record_date
+                          FROM customer_records WHERE record_date IS NOT NULL""")
         dates = {}
         for row in cursor.fetchall():
             dates.setdefault(row["customer_id"], []).append(row["record_date"])
         cursor.execute("""SELECT r.* FROM customer_records r WHERE r.record_id = (
             SELECT latest.record_id FROM customer_records latest WHERE latest.customer_id=r.customer_id
-            ORDER BY latest.created_at DESC, latest.record_id DESC LIMIT 1)""")
+            ORDER BY latest.record_date DESC, latest.created_at DESC, latest.record_id DESC LIMIT 1)""")
         return {"record_dates": dates, "latest_records": cursor.fetchall()}
     finally:
         connection.close()
 
 
-def insert_case(cursor, data):
+def insert_case(cursor, data, import_id=None):
+    if data.customer_request_id:
+        cursor.execute("SELECT * FROM customer_requests WHERE request_id=%s FOR UPDATE", (str(data.customer_request_id),))
+        request = cursor.fetchone()
+        if not request or request["status"] != "Accepted" or request["customer_id"] != data.customer_id or request["issue"] != data.issue:
+            raise HTTPException(409, "Use an accepted request with the same customer and issue.")
+        cursor.execute("SELECT * FROM servicing_cases WHERE customer_request_id=%s", (str(data.customer_request_id),))
+        linked = cursor.fetchone()
+        if linked:
+            return serialize(linked)
     cursor.execute("SELECT * FROM servicing_cases WHERE request_id=%s", (str(data.request_id),))
     existing = cursor.fetchone()
     if existing:
         if any(existing[key] != getattr(data, key) for key in
                ("name", "issue", "customer_id", "due_date", "evidence")) or float(existing["amount"]) != data.amount:
             raise HTTPException(409, "Submission already saved with different details.")
+        if existing.get("customer_request_id") != (str(data.customer_request_id) if data.customer_request_id else None):
+            raise HTTPException(409, "Submission already belongs to another request.")
         return serialize(existing)
     cursor.execute("SELECT customer_id FROM customers WHERE customer_id=%s", (data.customer_id,))
     customer = cursor.fetchone()
@@ -111,6 +149,8 @@ def insert_case(cursor, data):
         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'Open','[]',%s,%s)""",
         (case_id, str(data.request_id), customer["customer_id"], data.name, data.issue, data.amount,
          data.due_date, data.evidence, json.dumps(events), now))
+    cursor.execute("UPDATE servicing_cases SET customer_request_id=%s,import_id=%s WHERE case_id=%s",
+                   (str(data.customer_request_id) if data.customer_request_id else None, import_id, case_id))
     cursor.execute("SELECT * FROM servicing_cases WHERE case_id=%s", (case_id,))
     return serialize(cursor.fetchone())
 
@@ -135,32 +175,82 @@ def create_case(data: CaseInput):
 
 class BulkInput(BaseModel):
     request_id: UUID
+    filename: str = Field(default="cases.csv", min_length=1, max_length=255)
     content: str = Field(min_length=1, max_length=2000000)
 
 
 @router.post("/bulk", status_code=201)
 def import_cases(data: BulkInput):
     reader = csv.DictReader(io.StringIO(data.content.lstrip("\ufeff")), strict=True)
-    fields = set(CaseInput.model_fields) - {"request_id"}
-    rows = []
+    fields = set(CaseInput.model_fields) - {"request_id", "customer_request_id"}
+    rows, errors = [], []
+    seen = set()
+    total = 0
     try:
         if set(reader.fieldnames or []) != fields or len(reader.fieldnames) != len(fields):
             raise HTTPException(422, "CSV headers must be: customer_id,name,issue,amount,due_date,evidence")
         for line in reader:
-            if len(rows) >= 1000:
+            total += 1
+            if total > 1000:
                 raise HTTPException(422, "Use at most 1,000 rows per upload.")
-            rows.append(CaseInput.model_validate({**line, "request_id": uuid5(data.request_id, str(len(rows)))}))
-    except (ValidationError, csv.Error) as exc:
-        raise HTTPException(422, f"Invalid CSV at line {reader.line_num}: {exc}") from exc
-    if not rows:
+            try:
+                row = CaseInput.model_validate({**line, "request_id": uuid5(data.request_id, str(total))})
+                fingerprint = row.model_dump_json(exclude={"request_id"})
+                if fingerprint in seen:
+                    errors.append({"row": total + 1, "error": "Duplicate row in file."})
+                    continue
+                seen.add(fingerprint)
+                rows.append((total, row))
+            except ValidationError as exc:
+                errors.append({"row": total + 1, "error": str(exc)})
+    except csv.Error as exc:
+        raise HTTPException(422, f"Malformed CSV at line {reader.line_num}: {exc}") from exc
+    if not total:
         raise HTTPException(422, "Include at least one case.")
-    return {"cases": save_cases(rows)}
+    digest = hashlib.sha256(data.content.encode("utf-8")).hexdigest()
+    connection = connect()
+    try:
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute("""INSERT INTO case_imports
+            (import_id,filename,content_hash,total_rows,successful_rows,failed_rows,uploaded_at)
+            VALUES (%s,%s,%s,%s,0,0,%s) ON DUPLICATE KEY UPDATE import_id=import_id""",
+            (str(data.request_id), data.filename, digest, total, datetime.now(timezone.utc)))
+        cursor.execute("SELECT * FROM case_imports WHERE content_hash=%s FOR UPDATE", (digest,))
+        batch = cursor.fetchone()
+        if batch is None:
+            raise HTTPException(409, "Import identifier was already used for another file.")
+        saved_ids = []
+        if batch["successful_rows"] + batch["failed_rows"] == 0:
+            for index, row in rows:
+                cursor.execute("SAVEPOINT import_row")
+                row.request_id = uuid5(NAMESPACE_URL, "crediguard-import:" + row.model_dump_json(exclude={"request_id"}))
+                try:
+                    saved_ids.append(insert_case(cursor, row, batch["import_id"])["id"])
+                except HTTPException as exc:
+                    cursor.execute("ROLLBACK TO SAVEPOINT import_row")
+                    errors.append({"row": index + 1, "error": exc.detail})
+            cursor.execute("""UPDATE case_imports SET successful_rows=%s,failed_rows=%s,errors=%s,case_ids=%s
+                WHERE import_id=%s""", (total - len(errors), len(errors), json.dumps(errors), json.dumps(saved_ids), batch["import_id"]))
+        else:
+            errors = json.loads(batch["errors"] or "[]")
+            saved_ids = json.loads(batch["case_ids"] or "[]")
+        saved = []
+        if saved_ids:
+            placeholders = ",".join(["%s"] * len(saved_ids))
+            cursor.execute(f"SELECT * FROM servicing_cases WHERE case_id IN ({placeholders})", saved_ids)
+            saved = [serialize(row) for row in cursor.fetchall()]
+        connection.commit()
+        return {"cases": saved, "import_id": batch["import_id"], "total_rows": total,
+                "successful_rows": len(saved), "failed_rows": len(errors), "errors": errors}
+    finally:
+        connection.close()
 
 
 @router.post("/{case_id}/actions")
 def update_case(case_id: str, data: CaseAction):
     now = datetime.now(timezone.utc).isoformat()
-    text = ("Closed — " if data.action == "close" else "Investigation note — ") + data.note
+    text = {"close": "Closed", "note": "Investigation note",
+            "flag": "Flagged", "unflag": "Unflagged"}[data.action] + " — " + data.note
     connection = connect()
     try:
         cursor = connection.cursor(dictionary=True)
@@ -172,9 +262,20 @@ def update_case(case_id: str, data: CaseAction):
             raise HTTPException(409, "Case changed or was closed. Refresh before trying again.")
         events = json.loads(current["events"] or "[]")
         events.append({"at": now, "text": text})
-        status = "Closed" if data.action == "close" else "Under investigation"
-        cursor.execute("UPDATE servicing_cases SET status=%s,revision=revision+1,events=%s WHERE case_id=%s",
-                       (status, json.dumps(events), case_id))
+        status = current["status"]
+        flagged, reason = current["is_flagged"], current["flag_reason"]
+        resolution, closed_at = current["resolution_note"], current["closed_at"]
+        if data.action == "close":
+            status, resolution, closed_at = "Closed", data.note, datetime.now(timezone.utc)
+        elif data.action == "note":
+            status = "In Progress"
+        elif data.action == "flag":
+            flagged, reason = True, data.note
+        elif data.action == "unflag":
+            flagged, reason = False, None
+        cursor.execute("""UPDATE servicing_cases SET status=%s,is_flagged=%s,flag_reason=%s,
+            resolution_note=%s,closed_at=%s,revision=revision+1,events=%s WHERE case_id=%s""",
+            (status, flagged, reason, resolution, closed_at, json.dumps(events), case_id))
         connection.commit()
         cursor.execute("SELECT * FROM servicing_cases WHERE case_id=%s", (case_id,))
         return {"case": serialize(cursor.fetchone())}
@@ -210,5 +311,35 @@ def predict_case(case_id: str, data: CasePredictionInput):
     except MySQLError as exc:
         connection.rollback()
         raise HTTPException(503, "Unable to save prediction. Refresh and retry.") from exc
+    finally:
+        connection.close()
+
+
+@router.get("/{case_id}")
+def case_detail(case_id: str, start: date | None = None, end: date | None = None):
+    if start and end and start > end:
+        raise HTTPException(422, "End date must follow start date.")
+    connection = connect()
+    try:
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute("SELECT * FROM servicing_cases WHERE case_id=%s", (case_id,))
+        item = serialize(cursor.fetchone())
+        if not item:
+            raise HTTPException(404, "Case not found.")
+        query = "SELECT * FROM customer_records WHERE customer_id=%s"
+        args = [item["customer_id"]]
+        if start:
+            query += " AND record_date>=%s"
+            args.append(start)
+        if end:
+            query += " AND record_date<=%s"
+            args.append(end)
+        cursor.execute(query + " ORDER BY record_date DESC,created_at DESC,record_id", args)
+        records = cursor.fetchall()
+        request = None
+        if item["customer_request_id"]:
+            cursor.execute("SELECT * FROM customer_requests WHERE request_id=%s", (item["customer_request_id"],))
+            request = cursor.fetchone()
+        return {"case": item, "records": records, "request": request}
     finally:
         connection.close()

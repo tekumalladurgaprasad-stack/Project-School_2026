@@ -1,8 +1,8 @@
-const backendPort = new URLSearchParams(location.search).get("apiPort") || "8001";
-const apiBase = location.protocol === "file:" ? "http://127.0.0.1:" + backendPort : location.protocol + "//" + location.hostname + ":" + backendPort;
+const apiBase = (window.CREDIGUARD_API_BASE || "").replace(/\/$/, "");
 let cases = [];
 let pending = false;
 let requestId;
+let acceptedRequest = null;
 const currency = new Intl.NumberFormat("en-IN", {style: "currency", currency: "INR"});
 function caseAge(item) {
     if (item.status === "Closed") return "Resolved";
@@ -28,6 +28,7 @@ function priority(item) {
     return score >= 12 ? "High" : score >= 6 ? "Watch" : "Routine";
 }
 async function api(path, options) {
+    if (!apiBase) throw new Error("Set the FastAPI backend URL in config.js to connect this workspace.");
     let response;
     try {
         response = await fetch(apiBase + path, options);
@@ -51,8 +52,9 @@ async function loadCases() {
         portfolio = records;
         assessments = risk.assessments;
         byId("customerIds").replaceChildren(...Object.keys(records.record_dates).map(id => new Option(id, id)));
-        cases = data.cases;
+        cases = data.cases; caseVersion++;
         render();
+        await loadRequests();
         byId("connection").textContent = "Connected";
         byId("message").textContent = "";
     } catch (error) {
@@ -71,9 +73,9 @@ async function saveAction(item, action, note) {
             method: "POST", headers: {"Content-Type": "application/json"},
             body: JSON.stringify({action, note, revision: item.revision})
         });
-        cases = cases.map(current => current.id === item.id ? result.case : current);
+        cases = cases.map(current => current.id === item.id ? result.case : current); caseVersion++;
         render();
-        byId("message").textContent = action === "close" ? "Case closed and resolution saved." : "Investigation note saved.";
+        byId("message").textContent = ({close:"Case closed and resolution saved.", note:"Investigation note saved.", flag:"Case flagged.", unflag:"Flag removed."})[action];
     } catch (error) {
         byId("message").textContent = error.message;
     } finally {
@@ -83,6 +85,10 @@ async function saveAction(item, action, note) {
 }
 let view = "overview";
 let page = 0;
+let queueResult = {cases: [], total: 0};
+let queueKey = "";
+let queueSequence = 0;
+let caseVersion = 0;
 let portfolio = {record_dates: {}, latest_records: []};
 let assessments = [];
 const months = [6, 5, 4, 3, 2, 1];
@@ -100,14 +106,14 @@ function render() {
     const queue = view === "queue";
     byId("breadcrumb").textContent = byId("title").textContent = labels[view];
     document.querySelectorAll("nav button").forEach(button => button.classList.toggle("active", button.dataset.view === view));
-    document.querySelector(".metrics").hidden = byId("overviewCharts").hidden = !overview;
+    document.querySelector(".metrics").hidden = byId("overviewCharts").hidden = byId("requestsPanel").hidden = !overview;
     byId("insights").hidden = view !== "insights";
     document.querySelector(".content").hidden = overview || view === "insights";
     if (overview) {
         const open = cases.filter(item => item.status !== "Closed");
         byId("openCount").textContent = open.length;
         byId("closedCount").textContent = cases.length - open.length;
-        byId("flaggedCount").textContent = open.filter(item => priority(item) === "High").length;
+        byId("flaggedCount").textContent = cases.filter(item => item.is_flagged).length;
         byId("amountUnderReview").textContent = currency.format(open.reduce((sum, item) => sum + Number(item.amount), 0));
         const latest = new Map();
         const include = (customer, prediction) => {
@@ -130,23 +136,26 @@ function render() {
     document.querySelector(".filters").hidden = byId("pager").hidden = !queue;
     const search = byId("search").value.trim().toLowerCase();
     const from = byId("from").value, through = byId("through").value;
-    const filtered = cases.filter(item => {
-        if (!queue) return (item.status === "Closed") === (view === "closed");
-        const dates = portfolio.record_dates[item.customer_id] || [];
-        return (item.id + " " + item.name).toLowerCase().includes(search)
-            && (!byId("category").value || byId("category").value === item.issue)
-            && ((!from && !through) || dates.some(date => (!from || date >= from) && (!through || date <= through)));
-    });
-    page = Math.min(page, Math.max(0, Math.ceil(filtered.length / 100) - 1));
+    const params = new URLSearchParams({search, issue:byId("category").value, page:page + 1});
+    if (from) params.set("start", from);
+    if (through) params.set("end", through);
+    const key = params.toString() + "|" + caseVersion;
+    if (queue && queueKey !== key) {
+        fetchQueue(params, key);
+        return;
+    }
+    const filtered = queue ? queueResult.cases : cases.filter(item =>
+        view === "closed" ? item.status === "Closed" : ["Open", "In Progress"].includes(item.status));
+    const total = queue ? queueResult.total : filtered.length;
     const start = page * 100;
-    byId("range").textContent = filtered.length ? (start + 1) + "–" + Math.min(filtered.length,start + 100) + " of " + filtered.length : "0 cases";
+    byId("range").textContent = total ? (start + 1) + "–" + Math.min(total,start + 100) + " of " + total : "0 cases";
     byId("prev").disabled = page === 0;
-    byId("next").disabled = start + 100 >= filtered.length;
-    byId("caseCount").textContent = filtered.length + " cases";
+    byId("next").disabled = start + 100 >= total;
+    byId("caseCount").textContent = total + " cases";
     const list = byId("caseList");
     list.classList.toggle("cards", !queue);
     list.replaceChildren();
-    for (const item of queue ? filtered.slice(start, start + 100) : filtered) {
+    for (const item of filtered) {
         const expanded = queue && selected === item.id;
         const button = node("button", undefined, "case" + (expanded ? " selected" : ""));
         if (queue) button.setAttribute("aria-expanded", expanded);
@@ -155,10 +164,10 @@ function render() {
         button.append(top, node("p", item.id + " · " + currency.format(item.amount)));
         if (item.status === "Closed") {
             const resolution = item.events.findLast(event => event.text.startsWith("Closed — "));
-            button.append(node("p", resolution ? "Closed " + resolution.at.slice(0,10) + " · " + resolution.text.slice("Closed — ".length) : "Closed · Resolution unavailable"));
+            button.append(node("p", item.closed_at ? "Closed " + item.closed_at.slice(0,10) + " · " + item.resolution_note : resolution ? "Closed " + resolution.at.slice(0,10) + " · " + resolution.text.slice("Closed — ".length) : "Closed · Resolution unavailable"));
         } else {
             button.append(node("p", item.status + " · Opened " + item.created_at.slice(0,10) + " · " + caseAge(item)));
-            if (priority(item) === "High") button.append(node("span", "Flagged for review", "tag"));
+            if (item.is_flagged) button.append(node("span", "Flagged for review", "tag"));
         }
         button.onclick = () => {
             if (!queue) {
@@ -168,7 +177,7 @@ function render() {
             }
             selected = expanded ? null : item.id;
             render();
-            if (!queue) byId("caseDetail").scrollIntoView({block:"start"});
+
         };
         list.append(button);
         if (expanded) {
@@ -181,7 +190,7 @@ function render() {
     if (!filtered.length) list.append(node("p", from && through && from > through && queue ? "The end date must follow the start date." : "No cases match this view.", "empty"));
 }
 function statusCounts() {
-    return ["Open", "Under investigation", "Closed"].map(status => [status, cases.filter(item => item.status === status).length]);
+    return ["Open", "In Progress", "Closed"].map(status => [status, cases.filter(item => item.status === status).length]);
 }
 function renderBars(targetId, rows) {
     const target = typeof targetId === "string" ? byId(targetId) : targetId;
@@ -202,7 +211,7 @@ function renderBars(targetId, rows) {
 }
 
 function renderInsights() {
-    const predictions = cases.flatMap(item => (item.predictions || []).map(prediction => ({...prediction, case: item})));
+    const predictions = [...assessments, ...cases.flatMap(item => item.predictions || [])];
     const count = values => values.reduce((total, value) => total + value, 0);
     const statuses = statusCounts();
     const outcomes = [["No Default", predictions.filter(item => item.prediction === 0).length], ["Default", predictions.filter(item => item.prediction === 1).length]];
@@ -255,25 +264,31 @@ function renderDetail(item) {
             if (!note.value.trim()) { byId("message").textContent = "Add a resolution note before closing the case."; return; }
             saveAction(item, "close", note.value.trim());
         };
-        actions.append(save, close);
+        const flag = node("button", item.is_flagged ? "Unflag" : "Flag for review", "secondary");
+        flag.onclick = () => {
+            if (!note.value.trim()) { byId("message").textContent = "Add a reason in the note field."; return; }
+            saveAction(item, item.is_flagged ? "unflag" : "flag", note.value.trim());
+        };
+        actions.append(save, flag, close);
         detail.append(noteLabel, note, actions);
     }
-    renderHistory(detail, item);
+    if (item.resolution_note) detail.append(node("p", "Resolution · " + item.resolution_note + " · " + item.closed_at));
+    if (item.is_flagged) detail.append(node("p", "Flag reason · " + item.flag_reason));
+    loadHistory(detail, item);
     renderPrediction(detail, item);
     detail.append(node("h3", "Case activity"));
     const timeline = node("ol", undefined, "timeline");
     item.events.forEach(event => timeline.append(node("li", new Date(event.at).toLocaleString() + " · " + event.text)));
     detail.append(timeline);
 }
-function renderHistory(detail, item) {
+function renderHistory(detail, item, record) {
     detail.append(node("h3", "Customer and repayment history"));
-    const record = portfolio.latest_records.find(record => record.customer_id === item.customer_id);
     detail.append(node("p", (item.customer_id || "Legacy case without a customer link") + " · Instalment due " + item.due_date));
     const risk = assessments.find(a => a.customer_id === item.customer_id);
     if (risk) detail.append(node("p", "Customer assessment · " + risk.result + " · Default probability " + (risk.probability * 100).toFixed(2) + "% · " + risk.created_at.slice(0,10)));
-    const features = record || latestPrediction(item)?.features;
+    const features = record;
     if (!features) { detail.append(node("p", "No six-month repayment history available.")); return; }
-    detail.append(node("p", (record ? "Customer record dated " + record.created_at.slice(0,10) : "Saved case prediction inputs") + " · Age " + features.AGE + " · Credit limit " + features.LIMIT_BAL));
+    detail.append(node("p", (record ? "Repayment period " + (record.record_date || "unknown") : "Saved case prediction inputs") + " · Age " + features.AGE + " · Credit limit " + features.LIMIT_BAL));
     const table = node("table");
     const header = table.createTHead().insertRow();
     ["Month (1 = latest)", "Status code", "Payment", "Statement balance"].forEach(label => header.append(node("th", label)));
@@ -294,7 +309,7 @@ function resetFilters() {
     page = 0;
 }
 document.querySelectorAll("[data-view]").forEach(button => {
-    button.onclick = () => { view = button.dataset.view; selected = null; page = 0; byId("message").textContent = ""; render(); };
+    button.onclick = () => { queueSequence++; view = button.dataset.view; selected = null; page = 0; byId("message").textContent = ""; render(); };
 });
 for (const id of ["search", "category", "from", "through"]) {
     byId(id).oninput = () => { page = 0; selected = null; render(); };
@@ -320,17 +335,19 @@ byId("bulkForm").onsubmit = async event => {
     byId("bulkMessage").textContent = "Importing…";
     try {
         const result = await api("/cases/bulk", {method:"POST", headers:{"Content-Type":"application/json"},
-            body:JSON.stringify({request_id:bulkKey, content:await file.text()})});
+            body:JSON.stringify({request_id:bulkKey, filename:file.name, content:await file.text()})});
         const ids = new Set(result.cases.map(item => item.id));
-        cases = [...result.cases.reverse(), ...cases.filter(item => !ids.has(item.id))];
+        cases = [...result.cases.reverse(), ...cases.filter(item => !ids.has(item.id))]; caseVersion++;
         resetFilters(); selected = null; view = "queue"; render();
-        byId("bulkDialog").close();
-        byId("message").textContent = ids.size + " cases imported.";
+        byId("bulkMessage").textContent = result.errors.map(error => "Row " + error.row + " — " + error.error).join("\n");
+        if (!result.failed_rows) byId("bulkDialog").close();
+        byId("message").textContent = result.successful_rows + " imported, " + result.failed_rows + " failed out of " + result.total_rows + " rows.";
     } catch (error) { byId("bulkMessage").textContent = error.message; }
     finally { byId("importCases").disabled = byId("cancelBulk").disabled = input.disabled = false; }
 };
 byId("refresh").onclick = loadCases;
 byId("newCase").onclick = () => {
+    acceptedRequest = null;
     requestId = crypto.randomUUID();
     byId("createForm").reset();
     byId("dueDate").value = new Date().toISOString().slice(0, 10);
@@ -351,6 +368,7 @@ byId("createForm").onsubmit = async event => {
     }
     data.amount = Number(data.amount);
     data.request_id = requestId;
+    if (acceptedRequest) data.customer_request_id = acceptedRequest.request_id;
     byId("saveCase").disabled = byId("cancelCreate").disabled = true;
     byId("createMessage").textContent = "Saving…";
     try {
@@ -358,13 +376,14 @@ byId("createForm").onsubmit = async event => {
             method: "POST", headers: {"Content-Type": "application/json"},
             body: JSON.stringify(data)
         });
-        cases = [result.case, ...cases.filter(item => item.id !== result.case.id)];
+        cases = [result.case, ...cases.filter(item => item.id !== result.case.id)]; caseVersion++;
         selected = result.case.id;
         view = "queue";
         resetFilters();
         byId("createDialog").close();
         render();
         byId("message").textContent = "Case created.";
+        await loadRequests();
     } catch (error) {
         byId("createMessage").textContent = error.message;
     } finally {
@@ -442,7 +461,7 @@ function renderPrediction(detail, item) {
                 method: "POST", headers: {"Content-Type": "application/json"},
                 body: JSON.stringify({revision: item.revision, features})
             });
-            cases = cases.map(current => current.id === item.id ? result.case : current);
+            cases = cases.map(current => current.id === item.id ? result.case : current); caseVersion++;
             render();
             byId("message").textContent = "Prediction saved. Expand the result to review its inputs and threshold.";
         } catch (error) {
@@ -453,4 +472,90 @@ function renderPrediction(detail, item) {
     };
     editor.append(form);
     detail.append(editor);
+}
+
+
+async function loadHistory(detail, item) {
+    const section = node("section");
+    detail.append(section);
+    section.textContent = "Loading repayment records…";
+    const params = new URLSearchParams();
+    if (byId("from").value) params.set("start", byId("from").value);
+    if (byId("through").value) params.set("end", byId("through").value);
+    try {
+        const data = await api("/cases/" + encodeURIComponent(item.id) + "?" + params);
+        section.replaceChildren();
+        if (data.request) section.append(node("h3", "Formal request"),
+            node("p", data.request.description), node("p", data.request.evidence || ""));
+        if (!data.records.length) section.append(node("p", "No repayment records available for this period."));
+        data.records.forEach(record => renderHistory(section, item, record));
+    } catch (error) { section.textContent = error.message; }
+}
+
+async function loadRequests() {
+    const list = byId("requestList");
+    list.textContent = "Loading requests…";
+    try {
+        const data = await api("/requests?status=" + byId("requestStatus").value);
+        list.replaceChildren();
+        for (const request of data.requests) {
+            const card = node("article", undefined, "evidence");
+            card.append(node("strong", request.customer_id + " · " + request.issue),
+                node("p", request.description), node("p", request.evidence || ""),
+                node("p", request.request_id + " · " + request.status));
+            const actions = node("div", undefined, "actions");
+            if (request.status === "Pending") {
+                for (const status of ["Accepted", "Rejected"]) {
+                    const button = node("button", status === "Accepted" ? "Accept" : "Reject", "secondary");
+                    button.onclick = async () => {
+                        actions.querySelectorAll("button").forEach(b => b.disabled = true);
+                        try {
+                            await api("/requests/" + request.request_id + "/review", {method:"POST",
+                                headers:{"Content-Type":"application/json"}, body:JSON.stringify({status})});
+                            await loadRequests();
+                        } catch (error) {
+                            byId("message").textContent = error.message;
+                            actions.querySelectorAll("button").forEach(b => b.disabled = false);
+                        }
+                    };
+                    actions.append(button);
+                }
+            } else if (request.status === "Accepted" && !request.case_id) {
+                const button = node("button", "Create case", "primary");
+                button.onclick = () => {
+                    byId("newCase").click();
+                    acceptedRequest = request;
+                    byId("customerId").value = request.customer_id;
+                    byId("issue").value = request.issue;
+                    byId("evidence").value = [request.description, request.evidence].filter(Boolean).join("\n");
+                };
+                actions.append(button);
+            }
+            if (request.case_id) card.append(node("p", "Linked case " + request.case_id));
+            card.append(actions); list.append(card);
+        }
+        if (!data.requests.length) list.textContent = "No requests in this status.";
+    } catch (error) { list.textContent = error.message; }
+}
+byId("requestStatus").onchange = loadRequests;
+
+
+async function fetchQueue(params, key) {
+    const sequence = ++queueSequence;
+    byId("caseList").textContent = "Loading cases…";
+    byId("prev").disabled = byId("next").disabled = true;
+    try {
+        const data = await api("/cases?" + params);
+        if (sequence !== queueSequence || view !== "queue") return;
+        if (page && !data.cases.length) {
+            page = Math.max(0, Math.ceil(data.total / 100) - 1);
+            render();
+            return;
+        }
+        queueResult = data;
+        queueKey = key;
+        render();
+    } catch (error) {
+        if (sequence === queueSequence) byId("caseList").textContent = error.message;
+    }
 }

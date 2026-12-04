@@ -24,7 +24,7 @@
 <div class="heading"><div><p class="eyebrow">PAYMENT EXCEPTIONS</p><h1 id="title">Overview</h1></div><div class="actions"><button id="refresh" class="secondary">Refresh</button><button id="upload" class="secondary">Upload CSV</button><button id="newCase" class="primary">New case</button></div></div>
 <section class="metrics" aria-label="Case overview">
 <article><p>Open cases</p><strong id="openCount"></strong><small>Awaiting resolution</small></article>
-<article><p>Flagged cases</p><strong id="flaggedCount"></strong><small>High priority, unresolved</small></article>
+<article><p>Flagged cases</p><strong id="flaggedCount"></strong><small>Supervisor flags</small></article>
 <article><p>Total customers assessed</p><strong id="assessedCount"></strong><small>Distinct linked customers</small></article>
 <article><p>Closed cases</p><strong id="closedCount"></strong><small>Resolution recorded</small></article>
 <article><p>Amount under review</p><strong id="amountUnderReview"></strong><small>Open instalments</small></article>
@@ -34,6 +34,9 @@
 <article class="chart-card"><h2>Servicing activity</h2><div id="activityChart"></div></article>
 <article class="chart-card"><h2>Repayments across customers</h2><p>Latest record per customer · Month 1 is most recent</p><div id="repaymentChart"></div></article>
 </section>
+<section id="requestsPanel" class="panel">
+<div class="panel-heading"><h2>Customer requests</h2><select id="requestStatus" aria-label="Request status"><option>Pending</option><option>Accepted</option><option>Rejected</option></select></div>
+<div id="requestList"></div></section>
 <div class="content" hidden>
 <section class="panel queue">
 <div class="panel-heading"><h2 id="listTitle">Case queue</h2><span id="caseCount"></span></div>
@@ -72,6 +75,7 @@
 <p id="createMessage" role="status"></p>
 <div class="actions"><button type="button" id="cancelCreate" class="secondary">Cancel</button><button id="saveCase" class="primary">Create case</button></div>
 </form></dialog>
+<script src="config.js"></script>
 <script src="script.js"></script>
 </body>
 </html>
