@@ -795,3 +795,26 @@ footer { margin-top:28px; padding-top:15px; border-top:1px solid var(--line); co
     .intelligence-metrics { grid-template-columns: 1fr; }
     .customer-intelligence-panel { padding: 16px; }
 }
+
+
+/* Centered, consistent empty states */
+.empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 132px;
+    margin: 0;
+    padding: 30px 24px;
+    text-align: center;
+    line-height: 1.6;
+    color: #929bad;
+}
+#requestList > .empty,
+#customerList > .empty,
+#caseList > .empty {
+    width: 100%;
+}
+.customer-details > .empty,
+.customer-chart-card > .empty {
+    min-height: 100px;
+}
