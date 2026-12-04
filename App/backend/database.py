@@ -76,12 +76,15 @@ def initialize_tables(connection):
             issue VARCHAR(40) NOT NULL, amount DECIMAL(15,2) NOT NULL, due_date DATE NOT NULL, evidence TEXT NOT NULL,
             team VARCHAR(40) NOT NULL DEFAULT '', status VARCHAR(20) NOT NULL, revision INT NOT NULL DEFAULT 0,
             predictions JSON NOT NULL, events JSON NOT NULL, created_at TIMESTAMP(6) NOT NULL)""")
-        migration = Path(__file__).with_name("migrations") / "001_servicing.sql"
-        for statement in migration.read_text(encoding="utf-8").split(";"):
-            if statement.strip():
-                cursor.execute(statement)
-                if cursor.with_rows:
-                    cursor.fetchall()
+        migration_dir = Path(__file__).with_name("migrations")
+
+        for migration in sorted(migration_dir.glob("*.sql")):
+            for statement in migration.read_text(encoding="utf-8").split(";"):
+                if statement.strip():
+                    cursor.execute(statement)
+                    if cursor.with_rows:
+                        cursor.fetchall()
+
         connection.commit()
     finally:
         cursor.close()
