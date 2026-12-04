@@ -16,6 +16,8 @@ MYSQL_CONFIG = {
     "database": os.getenv("MYSQL_DATABASE", "CrediGuard"),
     "connection_timeout": 10,
     "ssl_ca": str(Path(__file__).with_name("ca.pem")),
+    "ssl_verify_cert": True,
+    "ssl_verify_identity": True,
 }
 FIELD_NAMES = [
     "LIMIT_BAL", "SEX", "EDUCATION", "MARRIAGE", "AGE", "PAY_0", "PAY_2", "PAY_3", "PAY_4", "PAY_5", "PAY_6",
