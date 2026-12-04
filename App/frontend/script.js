@@ -4,6 +4,35 @@ let pending = false;
 let requestId;
 let acceptedRequest = null;
 const currency = new Intl.NumberFormat("en-IN", {style: "currency", currency: "INR"});
+
+const noticeObserver = new MutationObserver(records => {
+    const targets = new Set();
+    for (const record of records) {
+        const origin = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+        const notice = origin?.closest?.('[role="status"], #message');
+        if (notice) targets.add(notice);
+        record.addedNodes?.forEach(node => {
+            if (node.nodeType !== 1) return;
+            if (node.matches?.('[role="status"], #message')) targets.add(node);
+            node.querySelectorAll?.('[role="status"], #message').forEach(item => targets.add(item));
+        });
+    }
+    targets.forEach(styleNotice);
+});
+function styleNotice(target) {
+    const value = target.textContent.trim();
+    target.classList.remove("notice-success", "notice-error", "notice-info");
+    if (!value) return;
+    if (/error|failed|failure|cannot|could not|unavailable|invalid|required|not found|denied|unable|enter a reason|request failed/i.test(value)) {
+        target.classList.add("notice-error");
+    } else if (/loading|saving|importing|contacting|processing|connecting|please wait/i.test(value)) {
+        target.classList.add("notice-info");
+    } else {
+        target.classList.add("notice-success");
+    }
+}
+document.querySelectorAll('[role="status"], #message').forEach(styleNotice);
+noticeObserver.observe(document.body, {subtree:true, childList:true, characterData:true});
 function caseAge(item) {
     if (item.status === "Closed") return "Resolved";
     const today = new Date();
