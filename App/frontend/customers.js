@@ -695,14 +695,14 @@
 
     async function loadCustomers() {
         const list = byId("customerList");
-        list.textContent = "Loading customers...";
+        list.replaceChildren(element("p", "Loading customers...", "empty state-loading"));
 
         try {
             const data = await api("/customers");
             customers = data.customers || [];
             renderCustomers();
         } catch (error) {
-            list.textContent = error.message;
+            list.replaceChildren(element("p", error.message, "empty state-error"));
         }
     }
 
@@ -756,7 +756,7 @@
 
         const details = byId("customerDetails");
         details.hidden = false;
-        details.replaceChildren(element("p", "Loading customer records...", "empty"));
+        details.replaceChildren(element("p", "Loading customer records...", "empty state-loading"));
 
         try {
             const [customerData, recordData, assessmentData] = await Promise.all([
@@ -771,7 +771,7 @@
                 assessmentData.assessments || []
             );
         } catch (error) {
-            details.replaceChildren(element("p", error.message, "empty"));
+            details.replaceChildren(element("p", error.message, "empty state-error"));
         }
     }
 
