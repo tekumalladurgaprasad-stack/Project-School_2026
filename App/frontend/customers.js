@@ -111,15 +111,6 @@
         container.append(dateWrapper);
     }
 
-    customerButton.addEventListener("click", showCustomerView);
-    document.querySelectorAll("nav button[data-view]").forEach(button => {
-        button.addEventListener("click", hideCustomerView);
-    });
-
-    byId("addCustomer").addEventListener("click", () => openForm("register"));
-    byId("reloadCustomers").addEventListener("click", loadCustomers);
-    byId("customerSearch").addEventListener("input", renderCustomers);
-    byId("cancelCustomer").addEventListener("click", () => dialog.close());
     byId("cancelCustomerFlag").addEventListener("click", () => flagDialog.close());
 
     byId("customerFlagForm").addEventListener("submit", async event => {
@@ -228,6 +219,8 @@
         if (!target) return;
         target.textContent = text;
         target.classList.toggle("customer-error", isError);
+        target.classList.remove("notice-success", "notice-error", "notice-info");
+        if (text) target.classList.add(isError ? "notice-error" : "notice-success");
     }
 
     function svgNode(tag, attrs = {}) {
