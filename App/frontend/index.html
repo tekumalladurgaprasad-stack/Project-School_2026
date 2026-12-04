@@ -26,7 +26,7 @@
 <article><p>Open cases</p><strong id="openCount"></strong><small>Awaiting resolution</small></article>
 <article><p>Flagged cases</p><strong id="flaggedCount"></strong><small>Supervisor flags</small></article>
 <article><p>Total customers assessed</p><strong id="assessedCount"></strong><small>Distinct linked customers</small></article>
-<article><p>Closed cases</p><strong id="closedCount"></strong><small>Resolved cases</small></article>
+<article><p>Resolved cases</p><strong id="closedCount"></strong><small>Resolved cases</small></article>
 <article><p>Amount under review</p><strong id="amountUnderReview"></strong><small>Open instalments</small></article>
 <article><p>Predicted defaults</p><strong id="defaultCount"></strong><small>Latest assessment per customer</small></article>
 </section>
@@ -40,7 +40,7 @@
 <div class="content" hidden>
 <section class="panel queue">
 <div class="panel-heading"><h2 id="listTitle">Case queue</h2><span id="caseCount"></span></div>
-<div class="filters"><input id="search" type="search" aria-label="Search cases" placeholder="Search case or borrower…"><select id="category" aria-label="Filter by issue"><option value="">All issues</option><option>Payment mismatch</option><option>Hardship request</option><option>Missing information</option></select><label>Repayment record from<input id="from" type="date"></label><label>Through<input id="through" type="date"></label></div>
+<div class="filters"><input id="search" type="search" aria-label="Search cases" placeholder="Search case, customer name or ID…"><select id="category" aria-label="Filter by issue"><option value="">All issues</option><option>Payment mismatch</option><option>Hardship request</option><option>Missing information</option></select><label>Repayment record from<input id="from" type="date"></label><label>Through<input id="through" type="date"></label></div>
 <div id="caseList"></div>
 <div id="pager" class="actions"><button id="prev" class="secondary">Previous</button><span id="range"></span><button id="next" class="secondary">Next</button></div>
 </section>
@@ -66,7 +66,7 @@
 <dialog id="createDialog" aria-labelledby="createTitle">
 <form id="createForm">
 <h2 id="createTitle">Open a servicing case</h2>
-<label for="customerId">Select customer (name · ID)</label><select id="customerId" name="customer_id" required><option value="">Choose a customer…</option></select><input id="borrower" name="name" type="hidden">
+<label for="customerPicker">Find customer by name or ID</label><input id="customerPicker" list="customerOptions" autocomplete="off" placeholder="Start typing a name or customer ID…" required><datalist id="customerOptions"></datalist><input id="customerId" name="customer_id" type="hidden" required><input id="borrower" name="name" type="hidden">
 <label for="issue">Case reason</label><select id="issue" name="issue"><option>Payment mismatch</option><option>Hardship request</option><option>Missing information</option></select>
 <label for="amount">Instalment amount (INR)</label><input id="amount" name="amount" type="number" required min="0.01" max="1000000000" step="0.01">
 <label for="dueDate">Instalment due date</label><input id="dueDate" name="due_date" type="date" min="1000-01-01" required>
