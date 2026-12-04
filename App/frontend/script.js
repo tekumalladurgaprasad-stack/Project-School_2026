@@ -495,6 +495,11 @@ byId("createForm").onsubmit = async event => {
         return;
     }
     data.customer_id = data.customer_id || byId("customerId").value;
+    if (!data.customer_id) {
+        byId("createMessage").textContent = "Choose a customer from the name / ID suggestions.";
+        byId("customerPicker").focus();
+        return;
+    }
     data.amount = Number(data.amount);
     const selectedCustomer = customerDirectory.find(customer => customer.customer_id === data.customer_id);
     data.name = selectedCustomer?.name || ("Customer " + data.customer_id);
