@@ -9,6 +9,148 @@
     let customers = [];
     let activeCustomer = null;
 
+    const customerButton = element("button", "Customers");
+    customerButton.type = "button";
+    customerButton.className = "customer-nav-button";
+    nav.append(customerButton);
+
+    const customerPage = element("section", undefined, "customer-page");
+    customerPage.id = "customerPage";
+    customerPage.hidden = true;
+    customerPage.innerHTML = `
+        <section class="panel">
+            <div class="panel-heading">
+                <div>
+                    <h2>Customer directory</h2>
+                    <p class="customer-help">Register customers and review their repayment records.</p>
+                </div>
+                <div class="actions">
+                    <button type="button" id="reloadCustomers" class="secondary">Refresh</button>
+                    <button type="button" id="addCustomer" class="primary">Register customer</button>
+                </div>
+            </div>
+            <input id="customerSearch" type="search" aria-label="Search customers" placeholder="Search by customer ID…">
+            <div id="customerList"></div>
+            <p id="customerMessage" role="status" aria-live="polite"></p>
+        </section>
+        <section id="customerDetails" class="panel customer-details" hidden></section>
+    `;
+    main.insertBefore(customerPage, document.querySelector(".metrics"));
+
+    const dialog = document.createElement("dialog");
+    dialog.id = "customerDialog";
+    dialog.innerHTML = `
+        <form id="customerForm" method="dialog">
+            <h2 id="customerFormTitle">Register customer</h2>
+            <div id="customerFields" class="customer-form-grid"></div>
+            <p id="customerFormMessage" role="status" aria-live="polite"></p>
+            <div class="actions">
+                <button type="button" id="cancelCustomer" class="secondary">Cancel</button>
+                <button type="submit" id="saveCustomer" class="primary">Register customer</button>
+            </div>
+        </form>
+    `;
+    document.body.append(dialog);
+
+    const flagDialog = document.createElement("dialog");
+    flagDialog.id = "customerFlagDialog";
+    flagDialog.innerHTML = `
+        <form id="customerFlagForm">
+            <h2>Flag customer for review</h2>
+            <label for="customerFlagReason">Reason</label>
+            <textarea id="customerFlagReason" maxlength="1000" required placeholder="Enter the reason for flagging this customer"></textarea>
+            <p id="customerFlagMessage" role="status" aria-live="polite"></p>
+            <div class="actions">
+                <button type="button" id="cancelCustomerFlag" class="secondary">Cancel</button>
+                <button type="submit" id="saveCustomerFlag" class="primary">Flag customer</button>
+            </div>
+        </form>
+    `;
+    document.body.append(flagDialog);
+
+    function buildFields() {
+        const container = byId("customerFields");
+        container.replaceChildren();
+
+        for (const [name, label, type, options, max] of fields) {
+            const wrapper = element("label", label, "customer-field");
+            let input;
+
+            if (type === "select") {
+                input = document.createElement("select");
+                for (const [value, text] of options) {
+                    input.add(new Option(text, value));
+                }
+            } else {
+                input = document.createElement("input");
+                input.type = "number";
+                input.step = "any";
+                if (options !== undefined) input.min = String(options);
+                if (max !== undefined) input.max = String(max);
+                if (name === "AGE") {
+                    input.min = "18";
+                    input.max = "120";
+                    input.step = "1";
+                }
+            }
+
+            input.name = name;
+            input.id = "customerField_" + name;
+            input.required = true;
+            wrapper.append(input);
+            container.append(wrapper);
+        }
+
+        const dateWrapper = element("label", "Record date", "customer-field");
+        const dateInput = document.createElement("input");
+        dateInput.type = "date";
+        dateInput.name = "record_date";
+        dateInput.id = "customerRecordDate";
+        dateInput.required = false;
+        dateWrapper.append(dateInput);
+        container.append(dateWrapper);
+    }
+
+    customerButton.addEventListener("click", showCustomerView);
+    document.querySelectorAll("nav button[data-view]").forEach(button => {
+        button.addEventListener("click", hideCustomerView);
+    });
+
+    byId("addCustomer").addEventListener("click", () => openForm("register"));
+    byId("reloadCustomers").addEventListener("click", loadCustomers);
+    byId("customerSearch").addEventListener("input", renderCustomers);
+    byId("cancelCustomer").addEventListener("click", () => dialog.close());
+    byId("cancelCustomerFlag").addEventListener("click", () => flagDialog.close());
+
+    byId("customerFlagForm").addEventListener("submit", async event => {
+        event.preventDefault();
+        const button = byId("saveCustomerFlag");
+        const reason = byId("customerFlagReason").value.trim();
+        if (!activeCustomer || !reason) {
+            byId("customerFlagMessage").textContent = "Enter a reason before flagging.";
+            return;
+        }
+
+        button.disabled = true;
+        byId("customerFlagMessage").textContent = "Saving…";
+        try {
+            await api("/customers/" + encodeURIComponent(activeCustomer) + "/flag", {
+                method: "PUT",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({is_flagged: true, reason})
+            });
+            const customerId = activeCustomer;
+            flagDialog.close();
+            message("Customer " + customerId + " flagged for review.");
+            await loadCustomers();
+            await openCustomer(customerId);
+        } catch (error) {
+            byId("customerFlagMessage").textContent = error.message;
+        } finally {
+            button.disabled = false;
+        }
+    });
+
     const fields = [
         ["LIMIT_BAL", "Credit limit", "number", 1],
         ["SEX", "Sex", "select", [
