@@ -542,6 +542,7 @@
     }
 
     function showCustomerView() {
+        window.CREDIGUARD_CUSTOMER_VIEW_ACTIVE = true;
         customerPage.hidden = false;
 
         document.querySelector(".metrics").hidden = true;
@@ -568,6 +569,7 @@
     }
 
     function hideCustomerView() {
+        window.CREDIGUARD_CUSTOMER_VIEW_ACTIVE = false;
         customerPage.hidden = true;
         customerButton.classList.remove("active");
         byId("upload").hidden = false;
