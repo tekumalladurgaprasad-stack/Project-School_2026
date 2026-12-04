@@ -120,7 +120,7 @@ let caseVersion = 0;
 let portfolio = {record_dates: {}, latest_records: []};
 let assessments = [];
 const months = [6, 5, 4, 3, 2, 1];
-const labels = {overview:"Overview", queue:"Case Queue", ongoing:"Ongoing Cases", closed:"Closed Cases", insights:"Insights"};
+const labels = {overview:"Overview", queue:"Case Queue", ongoing:"Ongoing Cases", closed:"Resolved Cases", insights:"Insights"};
 let selected;
 const byId = id => document.getElementById(id);
 function node(tag, text, className) {
@@ -480,6 +480,7 @@ byId("createForm").onsubmit = async event => {
         byId("createMessage").textContent = "Choose a valid due date with a four-digit year.";
         return;
     }
+    data.customer_id = data.customer_id || byId("customerId").value;
     data.amount = Number(data.amount);
     const selectedCustomer = customerDirectory.find(customer => customer.customer_id === data.customer_id);
     data.name = selectedCustomer?.name || ("Customer " + data.customer_id);
