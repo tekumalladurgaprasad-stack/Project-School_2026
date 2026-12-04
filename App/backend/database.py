@@ -14,7 +14,8 @@ MYSQL_CONFIG = {
     "user": os.getenv("MYSQL_USER", "root"),
     "password": os.getenv("MYSQL_PASSWORD", ""),
     "database": os.getenv("MYSQL_DATABASE", "CrediGuard"),
-    "connection_timeout": 5,
+    "connection_timeout": 10,
+    "ssl_ca": str(Path(__file__).with_name("ca.pem")),
 }
 FIELD_NAMES = [
     "LIMIT_BAL", "SEX", "EDUCATION", "MARRIAGE", "AGE", "PAY_0", "PAY_2", "PAY_3", "PAY_4", "PAY_5", "PAY_6",
@@ -61,8 +62,6 @@ def initialize_schema():
     finally:
         connection.close()
 
-
-initialize_schema()
 
 
 def values(data):
