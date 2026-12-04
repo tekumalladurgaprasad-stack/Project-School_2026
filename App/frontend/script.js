@@ -132,6 +132,27 @@ function node(tag, text, className) {
     return result;
 }
 function render() {
+    const customerPage = byId("customerPage");
+    const customerViewActive = window.CREDIGUARD_CUSTOMER_VIEW_ACTIVE === true && customerPage;
+
+    if (customerPage) customerPage.hidden = !customerViewActive;
+    if (customerViewActive) {
+        document.querySelector(".metrics").hidden = true;
+        byId("overviewCharts").hidden = true;
+        byId("requestsPanel").hidden = true;
+        document.querySelector(".content").hidden = true;
+        byId("insights").hidden = true;
+        byId("breadcrumb").textContent = byId("title").textContent = "Customers";
+        byId("upload").hidden = true;
+        byId("newCase").hidden = true;
+        document.querySelectorAll("nav button").forEach(button =>
+            button.classList.toggle("active", button.classList.contains("customer-nav-button"))
+        );
+        return;
+    }
+
+    byId("upload").hidden = false;
+    byId("newCase").hidden = false;
     const overview = view === "overview";
     const queue = view === "queue";
     byId("breadcrumb").textContent = byId("title").textContent = labels[view];
@@ -339,7 +360,17 @@ function resetFilters() {
     page = 0;
 }
 document.querySelectorAll("[data-view]").forEach(button => {
-    button.onclick = () => { queueSequence++; view = button.dataset.view; selected = null; page = 0; byId("message").textContent = ""; render(); };
+    button.onclick = () => {
+        window.CREDIGUARD_CUSTOMER_VIEW_ACTIVE = false;
+        const customerPage = byId("customerPage");
+        if (customerPage) customerPage.hidden = true;
+        queueSequence++;
+        view = button.dataset.view;
+        selected = null;
+        page = 0;
+        byId("message").textContent = "";
+        render();
+    };
 });
 for (const id of ["search", "category", "from", "through"]) {
     byId(id).oninput = () => { page = 0; selected = null; render(); };
@@ -576,7 +607,9 @@ async function loadRequests() {
             if (request.case_id) card.append(node("p", "Linked case " + request.case_id));
             card.append(actions); list.append(card);
         }
-        if (!data.requests.length) list.textContent = "No requests in this status.";
+        if (!data.requests.length) {
+            list.replaceChildren(node("p", "No requests in this status.", "empty"));
+        }
     } catch (error) { list.textContent = error.message; }
 }
 byId("requestStatus").onchange = loadRequests;
