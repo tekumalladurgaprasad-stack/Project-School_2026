@@ -88,232 +88,182 @@
         target.classList.toggle("customer-error", isError);
     }
 
-    function renderBarChart(container, title, items, formatter = value => value.toLocaleString("en-IN")) {
+    function svgNode(tag, attrs = {}) {
+        const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+        for (const [name, value] of Object.entries(attrs)) {
+            node.setAttribute(name, String(value));
+        }
+        return node;
+    }
+
+    function renderLineChart(container, title, values, suffix = "") {
         const card = element("article", undefined, "customer-chart-card");
         card.append(element("h4", title));
 
-        if (!items.length) {
-            card.append(element("p", "Not enough saved data to display this chart.", "empty"));
+        if (values.length < 2) {
+            card.append(element("p", "At least two data points are needed for a trend line.", "empty"));
             container.append(card);
             return;
         }
 
-        const max = Math.max(...items.map(item => item.value), 1);
-        const rows = element("div", undefined, "customer-chart-rows");
+        const width = 620, height = 260;
+        const pad = {left: 58, right: 20, top: 18, bottom: 42};
+        const plotW = width - pad.left - pad.right;
+        const plotH = height - pad.top - pad.bottom;
+        const max = Math.max(...values.map(point => point.value), 1);
+        const min = Math.min(0, ...values.map(point => point.value));
+        const range = Math.max(max - min, 1);
+        const x = index => pad.left + (values.length === 1 ? plotW / 2 : index * plotW / (values.length - 1));
+        const y = value => pad.top + (max - value) / range * plotH;
+        const svg = svgNode("svg", {viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": title});
 
-        for (const item of items) {
-            const row = element("div", undefined, "customer-chart-row");
-            const label = element("div", undefined, "customer-chart-label");
-            label.append(
-                element("span", item.label),
-                element("strong", formatter(item.value))
-            );
-
-            const track = element("div", undefined, "customer-chart-track");
-            const bar = element("span", undefined, "customer-chart-bar");
-            bar.style.width = Math.max(0, item.value / max * 100) + "%";
-            track.append(bar);
-            row.append(label, track);
-            rows.append(row);
+        for (let tick = 0; tick <= 4; tick++) {
+            const value = min + range * tick / 4;
+            const yy = y(value);
+            svg.append(svgNode("line", {x1: pad.left, y1: yy, x2: width - pad.right, y2: yy, class: "chart-gridline"}));
+            const label = svgNode("text", {x: pad.left - 9, y: yy + 4, "text-anchor": "end", class: "chart-axis-label"});
+            label.textContent = Math.round(value).toLocaleString("en-IN");
+            svg.append(label);
         }
 
-        card.append(rows);
+        svg.append(svgNode("line", {x1: pad.left, y1: pad.top, x2: pad.left, y2: height - pad.bottom, class: "chart-axis"}));
+        svg.append(svgNode("line", {x1: pad.left, y1: height - pad.bottom, x2: width - pad.right, y2: height - pad.bottom, class: "chart-axis"}));
+
+        const points = values.map((point, index) => `${x(index)},${y(point.value)}`).join(" ");
+        svg.append(svgNode("polyline", {points, class: "chart-line"}));
+
+        values.forEach((point, index) => {
+            const cx = x(index), cy = y(point.value);
+            const dot = svgNode("circle", {cx, cy, r: 5, class: "chart-point"});
+            const tooltip = svgNode("title");
+            tooltip.textContent = point.label + ": " + point.value.toLocaleString("en-IN", {maximumFractionDigits: 2}) + suffix;
+            dot.append(tooltip);
+            svg.append(dot);
+
+            const label = svgNode("text", {x: cx, y: height - pad.bottom + 22, "text-anchor": "middle", class: "chart-axis-label"});
+            label.textContent = point.label;
+            svg.append(label);
+        });
+
+        card.append(svg);
+        container.append(card);
+    }
+
+    function renderScatterChart(container, title, points) {
+        const card = element("article", undefined, "customer-chart-card");
+        card.append(element("h4", title));
+
+        if (points.length < 2) {
+            card.append(element("p", "At least two month pairs are needed for a scatter plot.", "empty"));
+            container.append(card);
+            return;
+        }
+
+        const width = 620, height = 280;
+        const pad = {left: 64, right: 22, top: 18, bottom: 48};
+        const plotW = width - pad.left - pad.right;
+        const plotH = height - pad.top - pad.bottom;
+        const maxX = Math.max(...points.map(point => point.x), 1);
+        const maxY = Math.max(...points.map(point => point.y), 1);
+        const x = value => pad.left + value / maxX * plotW;
+        const y = value => pad.top + (1 - value / maxY) * plotH;
+        const svg = svgNode("svg", {viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": title});
+
+        for (let tick = 0; tick <= 4; tick++) {
+            const xv = maxX * tick / 4;
+            const yv = maxY * tick / 4;
+            const xx = x(xv), yy = y(yv);
+            svg.append(svgNode("line", {x1: xx, y1: pad.top, x2: xx, y2: height - pad.bottom, class: "chart-gridline"}));
+            svg.append(svgNode("line", {x1: pad.left, y1: yy, x2: width - pad.right, y2: yy, class: "chart-gridline"}));
+
+            const xLabel = svgNode("text", {x: xx, y: height - pad.bottom + 20, "text-anchor": "middle", class: "chart-axis-label"});
+            xLabel.textContent = Math.round(xv).toLocaleString("en-IN");
+            svg.append(xLabel);
+
+            const yLabel = svgNode("text", {x: pad.left - 9, y: yy + 4, "text-anchor": "end", class: "chart-axis-label"});
+            yLabel.textContent = Math.round(yv).toLocaleString("en-IN");
+            svg.append(yLabel);
+        }
+
+        svg.append(svgNode("line", {x1: pad.left, y1: pad.top, x2: pad.left, y2: height - pad.bottom, class: "chart-axis"}));
+        svg.append(svgNode("line", {x1: pad.left, y1: height - pad.bottom, x2: width - pad.right, y2: height - pad.bottom, class: "chart-axis"}));
+
+        points.forEach(point => {
+            const dot = svgNode("circle", {cx: x(point.x), cy: y(point.y), r: 6, class: "chart-scatter-point"});
+            const tooltip = svgNode("title");
+            tooltip.textContent = point.label + " · Billed: " + point.x.toLocaleString("en-IN") + " · Paid: " + point.y.toLocaleString("en-IN");
+            dot.append(tooltip);
+            svg.append(dot);
+        });
+
+        const xTitle = svgNode("text", {x: pad.left + plotW / 2, y: height - 5, "text-anchor": "middle", class: "chart-axis-title"});
+        xTitle.textContent = "Billed amount";
+        svg.append(xTitle);
+
+        const yTitle = svgNode("text", {x: 15, y: pad.top + plotH / 2, transform: `rotate(-90 15 ${pad.top + plotH / 2})`, "text-anchor": "middle", class: "chart-axis-title"});
+        yTitle.textContent = "Payment amount";
+        svg.append(yTitle);
+
+        card.append(svg);
         container.append(card);
     }
 
     function renderCustomerGraphs(container, records, assessments) {
         container.replaceChildren();
 
-        const sortedRecords = [...records].sort((a, b) =>
-            String(a.record_date || a.created_at || "").localeCompare(
-                String(b.record_date || b.created_at || "")
+        const latestRecord = [...records].sort((a, b) =>
+            String(b.record_date || b.created_at || "").localeCompare(
+                String(a.record_date || a.created_at || "")
             )
-        ).slice(-8);
+        )[0];
 
-        const recordLabel = (record, index) =>
-            String(record.record_date || record.created_at || ("Record " + (index + 1))).slice(0, 10);
+        const months = Array.from({length: 6}, (_, index) => index + 1);
 
-        const paymentItems = sortedRecords.map((record, index) => ({
-            label: recordLabel(record, index),
-            value: Array.from({length: 6}, (_, i) =>
-                Number(record["PAY_AMT" + (i + 1)]) || 0
-            ).reduce((sum, value) => sum + value, 0)
-        }));
+        if (latestRecord) {
+            renderLineChart(
+                container,
+                "Six-month payment trend · latest record",
+                months.map(month => ({
+                    label: "M" + month,
+                    value: Number(latestRecord["PAY_AMT" + month]) || 0
+                }))
+            );
 
-        const billItems = sortedRecords.map((record, index) => ({
-            label: recordLabel(record, index),
-            value: Array.from({length: 6}, (_, i) =>
-                Number(record["BILL_AMT" + (i + 1)]) || 0
-            ).reduce((sum, value) => sum + value, 0)
-        }));
+            renderLineChart(
+                container,
+                "Six-month billed amount trend · latest record",
+                months.map(month => ({
+                    label: "M" + month,
+                    value: Number(latestRecord["BILL_AMT" + month]) || 0
+                }))
+            );
+
+            renderScatterChart(
+                container,
+                "Billed amount vs payment amount · latest record",
+                months.map(month => ({
+                    label: "Month " + month,
+                    x: Math.max(0, Number(latestRecord["BILL_AMT" + month]) || 0),
+                    y: Math.max(0, Number(latestRecord["PAY_AMT" + month]) || 0)
+                }))
+            );
+        } else {
+            container.append(element("p", "No repayment records are available for graphing.", "empty"));
+        }
 
         const sortedAssessments = [...assessments].sort((a, b) =>
             String(a.created_at || "").localeCompare(String(b.created_at || ""))
-        ).slice(-8);
-
-        const assessmentItems = sortedAssessments.map((assessment, index) => ({
-            label: String(assessment.created_at || ("Assessment " + (index + 1))).slice(0, 10),
-            value: Math.max(0, Number(assessment.probability) || 0) * 100
-        }));
-
-        renderBarChart(
-            container,
-            "Total payments across six months · per record",
-            paymentItems,
-            value => value.toLocaleString("en-IN", {maximumFractionDigits: 0})
         );
-        renderBarChart(
+
+        renderLineChart(
             container,
-            "Total billed amount across six months · per record",
-            billItems,
-            value => "₹" + value.toLocaleString("en-IN", {maximumFractionDigits: 0})
+            "Default probability over assessment history",
+            sortedAssessments.map((assessment, index) => ({
+                label: String(assessment.created_at || ("A" + (index + 1))).slice(0, 10),
+                value: (Number(assessment.probability) || 0) * 100
+            })),
+            "%"
         );
-        renderBarChart(
-            container,
-            "Default probability · assessment history",
-            assessmentItems,
-            value => value.toFixed(2) + "%"
-        );
-    }
-
-    const customerButton = element("button", "Customers");
-    customerButton.dataset.view = "customers";
-    nav.append(customerButton);
-
-    const customerPage = element("section");
-    customerPage.id = "customersPage";
-    customerPage.hidden = true;
-    customerPage.innerHTML = `
-        <section class="panel customer-panel">
-            <div class="panel-heading">
-                <h2>Customer directory</h2>
-                <button id="addCustomer" class="primary">Register customer</button>
-            </div>
-            <div class="customer-toolbar">
-                <input id="customerSearch" type="search"
-                    placeholder="Search by customer ID..."
-                    aria-label="Search customers">
-                <button id="reloadCustomers" class="secondary">Refresh</button>
-            </div>
-            <div id="customerList"></div>
-        </section>
-        <section id="customerDetails" class="panel customer-details" hidden></section>
-        <p id="customerMessage" role="status" aria-live="polite"></p>
-    `;
-
-    heading.after(customerPage);
-
-    const dialog = document.createElement("dialog");
-    dialog.id = "customerDialog";
-    dialog.innerHTML = `
-        <form id="customerForm">
-            <h2 id="customerFormTitle">Register customer</h2>
-            <p class="customer-help">
-                Enter the customer's financial record. All amounts should be
-                entered as whole numbers in the dataset's currency units.
-            </p>
-            <label for="recordDate">Record date</label>
-            <input id="recordDate" name="record_date" type="date">
-            <div class="feature-grid" id="customerFields"></div>
-            <p id="customerFormMessage" role="status"></p>
-            <div class="actions">
-                <button type="button" id="cancelCustomer" class="secondary">Cancel</button>
-                <button type="submit" id="saveCustomer" class="primary">Save record</button>
-            </div>
-        </form>
-    `;
-    document.body.append(dialog);
-
-    const flagDialog = document.createElement("dialog");
-    flagDialog.id = "customerFlagDialog";
-    flagDialog.innerHTML = `
-        <form id="customerFlagForm">
-            <h2>Flag customer</h2>
-            <p class="customer-help">Add an internal reason for flagging this customer. This does not change any case status or model assessment.</p>
-            <label for="customerFlagReason">Reason</label>
-            <textarea id="customerFlagReason" maxlength="1000" required placeholder="Explain why this customer needs supervisor attention..."></textarea>
-            <p id="customerFlagMessage" role="status" aria-live="polite"></p>
-            <div class="actions">
-                <button type="button" id="cancelCustomerFlag" class="secondary">Cancel</button>
-                <button type="submit" id="saveCustomerFlag" class="primary">Flag customer</button>
-            </div>
-        </form>
-    `;
-    document.body.append(flagDialog);
-
-    byId("cancelCustomerFlag").addEventListener("click", () => flagDialog.close());
-
-    byId("customerFlagForm").addEventListener("submit", async event => {
-        event.preventDefault();
-        if (!activeCustomer) return;
-
-        const save = byId("saveCustomerFlag");
-        const status = byId("customerFlagMessage");
-        const reason = byId("customerFlagReason").value.trim();
-
-        if (!reason) {
-            status.textContent = "Please enter a reason.";
-            return;
-        }
-
-        save.disabled = true;
-        status.textContent = "Saving...";
-
-        try {
-            await api("/customers/" + encodeURIComponent(activeCustomer) + "/flag", {
-                method: "PUT",
-                headers: {"Content-Type": "application/json"},
-                body: JSON.stringify({is_flagged: true, reason})
-            });
-
-            const customerId = activeCustomer;
-            flagDialog.close();
-            message("Customer " + customerId + " flagged successfully.");
-            await loadCustomers();
-            await openCustomer(customerId);
-        } catch (error) {
-            status.textContent = error.message;
-        } finally {
-            save.disabled = false;
-        }
-    });
-
-    function makeField(field) {
-        const [name, label, type, min, max] = field;
-        const wrapper = element("label");
-        wrapper.append(element("span", label));
-
-        let input;
-
-        if (type === "select") {
-            input = document.createElement("select");
-
-            for (const [value, optionLabel] of min) {
-                input.add(new Option(optionLabel, value));
-            }
-        } else {
-            input = document.createElement("input");
-            input.type = "number";
-            input.step = "1";
-
-            if (min !== undefined) input.min = min;
-            if (max !== undefined) input.max = max;
-        }
-
-        input.name = name;
-        input.required = true;
-
-        wrapper.append(input);
-        return wrapper;
-    }
-
-    function buildFields() {
-        const container = byId("customerFields");
-        container.replaceChildren();
-
-        for (const field of fields) {
-            container.append(makeField(field));
-        }
     }
 
     function showCustomerView() {
