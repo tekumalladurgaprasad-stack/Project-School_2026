@@ -401,6 +401,146 @@
         );
     }
 
+
+    function renderCustomerIntelligence(container, records, assessments, customer) {
+        container.className = "customer-intelligence";
+        const heading = element("div", undefined, "customer-intelligence-heading");
+        heading.append(
+            element("h3", "Customer intelligence"),
+            element("p", "Evidence-based observations from saved repayment records and model assessments.")
+        );
+        container.append(heading);
+
+        const latestRecord = [...records].sort((a, b) =>
+            String(b.record_date || b.created_at || "").localeCompare(
+                String(a.record_date || a.created_at || "")
+            )
+        )[0];
+
+        const assessment = [...assessments].sort((a, b) =>
+            String(b.created_at || "").localeCompare(String(a.created_at || ""))
+        )[0];
+
+        const metrics = element("div", undefined, "intelligence-metrics");
+        const addMetric = (label, value, detail = "") => {
+            const card = element("article", undefined, "intelligence-metric");
+            card.append(element("small", label), element("strong", value));
+            if (detail) card.append(element("span", detail));
+            metrics.append(card);
+        };
+
+        addMetric("Repayment records", String(records.length), "Saved records available");
+        if (assessment && Number.isFinite(Number(assessment.probability))) {
+            const probability = Number(assessment.probability) * 100;
+            addMetric("Latest model estimate", probability.toFixed(1) + "%",
+                "Model classification: " + (assessment.result || "Not specified"));
+        } else {
+            addMetric("Latest model estimate", "Not available", "Run an assessment on a repayment record");
+        }
+        addMetric("Customer review flag", customer.is_flagged ? "Flagged" : "Not flagged",
+            customer.is_flagged && customer.flag_reason ? customer.flag_reason : "Supervisor-managed status");
+
+        container.append(metrics);
+
+        const observations = element("div", undefined, "intelligence-observations");
+        observations.append(element("h4", "What the saved data shows"));
+        const list = document.createElement("ul");
+
+        if (!latestRecord) {
+            list.append(element("li", "No repayment records are available, so repayment patterns cannot yet be summarized."));
+        } else {
+            const average = (keys) => {
+                const values = keys.map(month => Number(latestRecord["PAY_AMT" + month]));
+                return values.every(Number.isFinite) ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+            };
+            const billAverage = (keys) => {
+                const values = keys.map(month => Number(latestRecord["BILL_AMT" + month]));
+                return values.every(Number.isFinite) ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+            };
+            const money = value => "₹" + Math.round(value).toLocaleString("en-IN");
+            const compare = (label, earlier, recent) => {
+                if (earlier === null || recent === null) {
+                    list.append(element("li", label + ": insufficient numeric data for a six-month comparison."));
+                    return;
+                }
+                const change = earlier === 0 ? null : ((recent - earlier) / Math.abs(earlier)) * 100;
+                let direction = "remained broadly similar";
+                if (change !== null && change >= 15) direction = "increased";
+                if (change !== null && change <= -15) direction = "decreased";
+                const detail = change === null
+                    ? "The earlier-period average was ₹0, so a percentage change is not calculated."
+                    : "Change: " + (change > 0 ? "+" : "") + change.toFixed(1) + "%.";
+                list.append(element("li",
+                    label + " " + direction + " between the earlier three months (" + money(earlier) +
+                    " average) and the latest three months (" + money(recent) + " average). " + detail
+                ));
+            };
+
+            compare("Average payment amount",
+                average([4, 5, 6]), average([1, 2, 3]));
+            compare("Average billed amount",
+                billAverage([4, 5, 6]), billAverage([1, 2, 3]));
+
+            const statusFields = ["PAY_0", "PAY_2", "PAY_3", "PAY_4", "PAY_5", "PAY_6"];
+            const statuses = statusFields.map(field => Number(latestRecord[field]));
+            if (statuses.every(Number.isFinite)) {
+                const delayed = statuses.filter(value => value > 0).length;
+                list.append(element("li",
+                    "Repayment-status fields contain a delay value in " + delayed +
+                    " of 6 recorded periods. Positive status values represent reported repayment delay; this is a historical indicator, not a prediction."
+                ));
+            } else {
+                list.append(element("li", "Repayment-status history is incomplete, so delay frequency could not be summarized."));
+            }
+            list.append(element("li",
+                "Month 1 is the most recent month in this dataset. Comparisons use Months 4–6 as the earlier period and Months 1–3 as the latest period."
+            ));
+        }
+
+        if (assessment && Number.isFinite(Number(assessment.probability))) {
+            const probability = Number(assessment.probability) * 100;
+            const threshold = Number(assessment.threshold) * 100;
+            if (Number.isFinite(threshold)) {
+                list.append(element("li",
+                    "The latest saved model estimate is " + probability.toFixed(1) +
+                    "% against the configured classification threshold of " + threshold.toFixed(2) +
+                    "%. The displayed model result follows that threshold; it is not confirmation of future default."
+                ));
+            } else {
+                list.append(element("li",
+                    "The latest saved model estimate is " + probability.toFixed(1) +
+                    "%. The estimate is not a confirmed outcome."
+                ));
+            }
+
+            const ordered = [...assessments].sort((a, b) =>
+                String(a.created_at || "").localeCompare(String(b.created_at || ""))
+            );
+            if (ordered.length >= 2) {
+                const previous = Number(ordered[ordered.length - 2].probability);
+                if (Number.isFinite(previous)) {
+                    const difference = (Number(assessment.probability) - previous) * 100;
+                    list.append(element("li",
+                        "Compared with the previous saved assessment, the estimate " +
+                        (difference > 0.05 ? "increased" : difference < -0.05 ? "decreased" : "was nearly unchanged") +
+                        " by " + Math.abs(difference).toFixed(1) + " percentage points. This compares saved model outputs, not actual repayment outcomes."
+                    ));
+                }
+            }
+        } else {
+            list.append(element("li", "No saved ML assessment is available for this customer."));
+        }
+
+        observations.append(list);
+        container.append(observations);
+
+        const caveat = element("p",
+            "Interpretation limits: payment and billed amounts are compared as recorded, not treated as proof that a bill was fully settled. Model probability is an estimate, not a reason by itself to take action.",
+            "intelligence-caveat"
+        );
+        container.append(caveat);
+    }
+
     function showCustomerView() {
         customerPage.hidden = false;
 
@@ -706,6 +846,10 @@
         );
 
         details.append(summary);
+
+        const intelligencePanel = element("section", undefined, "customer-intelligence-panel");
+        renderCustomerIntelligence(intelligencePanel, records, assessments, customer);
+        details.append(intelligencePanel);
 
         const graphsPanel = element("section", undefined, "customer-graphs");
         graphsPanel.hidden = true;
