@@ -1,3 +1,4 @@
+
 (() => {
     const apiBase = (window.CREDIGUARD_API_BASE || "").replace(/\/$/, "");
     const byId = id => document.getElementById(id);
@@ -10,9 +11,23 @@
 
     const fields = [
         ["LIMIT_BAL", "Credit limit", "number", 1],
-        ["SEX", "Sex", "select", [1, 2]],
-        ["EDUCATION", "Education", "select", [0, 1, 2, 3, 4, 5, 6]],
-        ["MARRIAGE", "Marriage", "select", [0, 1, 2, 3]],
+        ["SEX", "Sex", "select", [
+            ["1", "Male"],
+            ["2", "Female"]
+        ]],
+        ["EDUCATION", "Education", "select", [
+            ["1", "Graduate school"],
+            ["2", "University"],
+            ["3", "High school"],
+            ["4", "Other"],
+            ["5", "Unknown / Unspecified"]
+        ]],
+        ["MARRIAGE", "Marital status", "select", [
+            ["1", "Married"],
+            ["2", "Single"],
+            ["3", "Other"],
+            ["0", "Unknown / Unspecified"]
+        ]],
         ["AGE", "Age", "number", 18],
         ["PAY_0", "Repayment status — Month 1", "number", -2, 8],
         ["PAY_2", "Repayment status — Month 2", "number", -2, 8],
@@ -127,22 +142,25 @@
         wrapper.append(element("span", label));
 
         let input;
+
         if (type === "select") {
             input = document.createElement("select");
-            for (const value of min) {
-                input.add(new Option(String(value), String(value)));
+
+            for (const [value, optionLabel] of min) {
+                input.add(new Option(optionLabel, value));
             }
         } else {
             input = document.createElement("input");
             input.type = "number";
             input.step = "1";
+
             if (min !== undefined) input.min = min;
             if (max !== undefined) input.max = max;
-            input.required = true;
         }
 
         input.name = name;
         input.required = true;
+
         wrapper.append(input);
         return wrapper;
     }
@@ -150,6 +168,7 @@
     function buildFields() {
         const container = byId("customerFields");
         container.replaceChildren();
+
         for (const field of fields) {
             container.append(makeField(field));
         }
@@ -171,8 +190,11 @@
         byId("newCase").hidden = true;
 
         customerButton.classList.add("active");
+
         document.querySelectorAll("nav button").forEach(button => {
-            if (button !== customerButton) button.classList.remove("active");
+            if (button !== customerButton) {
+                button.classList.remove("active");
+            }
         });
 
         loadCustomers();
@@ -205,6 +227,7 @@
         buildFields();
 
         const isNew = mode === "register";
+
         byId("customerFormTitle").textContent =
             isNew ? "Register customer" : "Add repayment record";
 
@@ -216,7 +239,10 @@
         if (record) {
             for (const field of fields) {
                 const input = form.elements[field[0]];
-                if (input) input.value = record[field[0]] ?? "";
+
+                if (input) {
+                    input.value = record[field[0]] ?? "";
+                }
             }
         }
 
@@ -234,7 +260,10 @@
         }
 
         const date = form.elements.record_date.value;
-        if (date) data.record_date = date;
+
+        if (date) {
+            data.record_date = date;
+        }
 
         return data;
     }
@@ -251,6 +280,7 @@
 
         try {
             const data = formData();
+
             const path = mode === "register"
                 ? "/customers"
                 : "/customers/" + encodeURIComponent(activeCustomer) + "/records";
@@ -314,19 +344,26 @@
         for (const customer of filtered) {
             const button = element("button", undefined, "customer-row");
             const info = element("div");
+
             info.append(
                 element("strong", customer.customer_id),
                 element("small", "Registered " +
                     String(customer.created_at || "").slice(0, 10))
             );
+
             button.append(info, element("span", "View records →"));
-            button.addEventListener("click", () => openCustomer(customer.customer_id));
+
+            button.addEventListener("click", () =>
+                openCustomer(customer.customer_id)
+            );
+
             list.append(button);
         }
     }
 
     async function openCustomer(customerId) {
         activeCustomer = customerId;
+
         const details = byId("customerDetails");
         details.hidden = false;
         details.replaceChildren(element("p", "Loading customer records...", "empty"));
@@ -354,12 +391,14 @@
 
         const top = element("div", undefined, "panel-heading");
         const title = element("div");
+
         title.append(
             element("h2", customer.customer_id),
             element("p", "Customer financial record history", "customer-help")
         );
 
         const actions = element("div", undefined, "actions");
+
         const addRecord = element("button", "Add repayment record", "primary");
         addRecord.addEventListener("click", () => openForm("record"));
         actions.append(addRecord);
@@ -369,20 +408,21 @@
             details.hidden = true;
             activeCustomer = null;
         });
-        actions.append(back);
 
+        actions.append(back);
         top.append(title, actions);
         details.append(top);
 
         const summary = element("div", undefined, "customer-summary");
+
         summary.append(
             element("p", "Credit limit: " + Number(customer.LIMIT_BAL).toLocaleString("en-IN")),
             element("p", "Age: " + customer.AGE),
             element("p", "Records: " + records.length),
             element("p", "Assessments: " + assessments.length)
         );
-        details.append(summary);
 
+        details.append(summary);
         details.append(element("h3", "Repayment history"));
 
         if (!records.length) {
@@ -390,14 +430,18 @@
         } else {
             const table = document.createElement("table");
             table.className = "customer-table";
+
             const header = document.createElement("tr");
+
             for (const label of ["Record date", "Record ID", "Credit limit", "Month 1 payment", "Action"]) {
                 header.append(element("th", label));
             }
+
             table.append(header);
 
             for (const record of records) {
                 const row = document.createElement("tr");
+
                 row.append(
                     element("td", record.record_date || "Not specified"),
                     element("td", record.record_id),
@@ -407,9 +451,11 @@
 
                 const actionCell = document.createElement("td");
                 const assess = element("button", "Run assessment", "secondary");
+
                 assess.addEventListener("click", () =>
                     runAssessment(customer.customer_id, record.record_id, assess)
                 );
+
                 actionCell.append(assess);
                 row.append(actionCell);
                 table.append(row);
@@ -427,19 +473,23 @@
             table.className = "customer-table";
 
             const header = document.createElement("tr");
+
             for (const label of ["Date", "Result", "Probability", "Threshold"]) {
                 header.append(element("th", label));
             }
+
             table.append(header);
 
             for (const assessment of assessments) {
                 const row = document.createElement("tr");
+
                 row.append(
                     element("td", String(assessment.created_at || "").slice(0, 10)),
                     element("td", assessment.result),
                     element("td", (Number(assessment.probability) * 100).toFixed(2) + "%"),
                     element("td", (Number(assessment.threshold) * 100).toFixed(2) + "%")
                 );
+
                 table.append(row);
             }
 
