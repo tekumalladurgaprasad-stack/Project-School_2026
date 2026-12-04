@@ -1,2 +1,1 @@
-// Set this to the separately deployed FastAPI backend URL when available.
-window.CREDIGUARD_API_BASE = "";
+window.CREDIGUARD_API_BASE = "https://project-school-2026-74g9rdhen-durgaprasad7.vercel.app";
