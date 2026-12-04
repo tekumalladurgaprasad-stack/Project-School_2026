@@ -8,6 +8,7 @@ No tables or existing records are dropped.
 
 - customer_requests stores external submissions and supervisor decisions.
 - case_imports stores filename, a unique SHA-256 content hash, row counts, upload time, row errors and case IDs.
+- The customer_records(customer_id, record_date) index supports case-queue period filtering.
 - customer_records.record_date is nullable. NULL explicitly means the reporting period is unknown.
   Supply record_date in customer registration or record creation payloads. Older clients may omit it.
   Establish historical dates from source records before setting this field. The migration does not infer dates.
@@ -19,7 +20,7 @@ No tables or existing records are dropped.
 
 CSV uploads accept customer_id,name,issue,amount,due_date,evidence, up to 1,000 rows.
 Valid rows are saved and invalid or duplicate rows are reported and tracked. Reuploading identical file content
-returns the prior import. Identical normalized rows across files reuse their case. Use a corrected file to retry failed rows. Supervisor request conversion is unique per request.
+returns the prior import. Identical normalized rows across files reuse their case. Use a corrected file to retry failed rows. Supervisor request conversion is unique per request. Original zero-based CSV idempotency keys are also recognized on retries.
 
 GET /cases supports search, issue, start, end and page (one-based, 100 results).
 Omitting page preserves the existing all-cases contract. Date qualification uses EXISTS on record_date.

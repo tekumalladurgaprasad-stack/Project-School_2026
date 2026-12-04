@@ -51,7 +51,7 @@ async function loadCases() {
         const [data, records, risk] = await Promise.all([api("/cases"), api("/cases/portfolio"), api("/assessments")]);
         portfolio = records;
         assessments = risk.assessments;
-        byId("customerIds").replaceChildren(...Object.keys(records.record_dates).map(id => new Option(id, id)));
+        byId("customerIds").replaceChildren(...records.customer_ids.map(id => new Option(id, id)));
         cases = data.cases; caseVersion++;
         render();
         await loadRequests();
@@ -348,6 +348,8 @@ byId("bulkForm").onsubmit = async event => {
 byId("refresh").onclick = loadCases;
 byId("newCase").onclick = () => {
     acceptedRequest = null;
+    byId("customerId").readOnly = false;
+    byId("issue").disabled = false;
     requestId = crypto.randomUUID();
     byId("createForm").reset();
     byId("dueDate").value = new Date().toISOString().slice(0, 10);
@@ -368,11 +370,16 @@ byId("createForm").onsubmit = async event => {
     }
     data.amount = Number(data.amount);
     data.request_id = requestId;
-    if (acceptedRequest) data.customer_request_id = acceptedRequest.request_id;
+    if (acceptedRequest) {
+        data.customer_request_id = acceptedRequest.request_id;
+        data.customer_id = acceptedRequest.customer_id;
+        data.issue = acceptedRequest.issue;
+    }
     byId("saveCase").disabled = byId("cancelCreate").disabled = true;
     byId("createMessage").textContent = "Saving…";
     try {
-        const result = await api("/cases", {
+        const path = acceptedRequest ? "/requests/" + acceptedRequest.request_id + "/case" : "/cases";
+        const result = await api(path, {
             method: "POST", headers: {"Content-Type": "application/json"},
             body: JSON.stringify(data)
         });
@@ -492,11 +499,14 @@ async function loadHistory(detail, item) {
     } catch (error) { section.textContent = error.message; }
 }
 
+let requestSequence = 0;
 async function loadRequests() {
+    const sequence = ++requestSequence;
     const list = byId("requestList");
     list.textContent = "Loading requests…";
     try {
         const data = await api("/requests?status=" + byId("requestStatus").value);
+        if (sequence !== requestSequence) return;
         list.replaceChildren();
         for (const request of data.requests) {
             const card = node("article", undefined, "evidence");
@@ -525,9 +535,11 @@ async function loadRequests() {
                 button.onclick = () => {
                     byId("newCase").click();
                     acceptedRequest = request;
+                    byId("customerId").readOnly = true;
+                    byId("issue").disabled = true;
                     byId("customerId").value = request.customer_id;
                     byId("issue").value = request.issue;
-                    byId("evidence").value = [request.description, request.evidence].filter(Boolean).join("\n");
+                    byId("evidence").value = request.evidence || request.description;
                 };
                 actions.append(button);
             }

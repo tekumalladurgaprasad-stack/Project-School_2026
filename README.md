@@ -72,13 +72,15 @@ MYSQL_PASSWORD=your_mysql_password
 MYSQL_DATABASE=CrediGuard
 ```
 
-Run the schema setup command below before starting the updated API. It adds customer links and converts previously assigned cases to under investigation. Existing cases without customer IDs remain accessible. The application uses these tables:
+Run the schema setup command below before starting the updated API. It adds customer links and converts legacy unresolved statuses to In Progress. Existing cases without customer IDs remain accessible. The application uses these tables:
 
 - `customers` stores customer registration and demographic fields.
 - `customer_records` stores financial snapshots linked to customers.
 - `assessments` stores model results linked to customers and financial records.
 - `servicing_cases` stores case details, activity history, and prediction snapshots.
 - `counters` allocates readable customer IDs such as `CG000001`.
+- `customer_requests` stores submissions and supervisor review decisions.
+- `case_imports` stores CSV import statistics, row errors, and retry references.
 
 Existing MongoDB data is not migrated automatically. The MySQL database starts with its own tables and records.
 
@@ -114,7 +116,7 @@ Open these addresses in a browser:
 - FastAPI documentation: <http://127.0.0.1:8001/docs>
 - Case API check: <http://127.0.0.1:8001/cases>
 
-The frontend uses backend port `8001` by default. To use another backend port, add it to the frontend URL, for example `http://127.0.0.1:3000/?apiPort=8000`.
+Set `window.CREDIGUARD_API_BASE` in `App/frontend/config.js` to the separately deployed FastAPI URL. For local development, explicitly set it to `http://127.0.0.1:8001`. The configuration is currently empty pending the new deployment URL.
 
 If port 3000 returns `404 File not found`, stop the frontend server with `Ctrl+C` and restart it from the project root. The `--directory App/frontend` path is relative to the current terminal folder.
 
@@ -208,3 +210,21 @@ SELECT * FROM customer_records ORDER BY created_at DESC;
 ## Current scope
 
 CrediGuard is prepared for a local college project demonstration. It assumes a trusted local environment. Authentication, individual staff accounts, file uploads, and automatic MongoDB-to-MySQL migration are outside the current scope.
+
+
+## Contract checks
+
+Run from the repository root:
+
+```cmd
+python -m unittest discover -s App/backend/tests -v
+node App/frontend/tests/contracts.cjs
+```
+
+The HTTP tests use isolated database responses. The frontend checks exercise the actual script with a minimal DOM.
+For an opt-in check against the configured MySQL database after migration, run
+`python App/backend/tests/check_mysql_contracts.py`. This checks the request-to-case workflow, imports and date pagination
+inside one transaction and rolls back all test fixtures.
+
+The idempotent schema migration is `App/backend/migrations/001_servicing.sql`.
+Its fields and API contracts are documented in `App/backend/migrations/README.md`.

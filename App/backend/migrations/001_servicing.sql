@@ -117,3 +117,9 @@ SET @ddl = IF((SELECT COUNT(*) FROM information_schema.statistics WHERE table_sc
 PREPARE cg_statement FROM @ddl;
 EXECUTE cg_statement;
 DEALLOCATE PREPARE cg_statement;
+
+
+SET @ddl = IF((SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='customer_records' AND index_name='cg_customer_period')=0, 'CREATE INDEX cg_customer_period ON customer_records(customer_id,record_date)', 'SELECT 1');
+PREPARE cg_statement FROM @ddl;
+EXECUTE cg_statement;
+DEALLOCATE PREPARE cg_statement;

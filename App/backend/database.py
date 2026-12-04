@@ -176,7 +176,7 @@ def get_customer_records(customer_id):
     connection = connect()
     try:
         cursor = connection.cursor(dictionary=True)
-        cursor.execute("SELECT * FROM customer_records WHERE customer_id=%s ORDER BY created_at DESC", (customer_id,))
+        cursor.execute("SELECT * FROM customer_records WHERE customer_id=%s ORDER BY record_date DESC,created_at DESC,record_id", (customer_id,))
         return cursor.fetchall()
     finally:
         connection.close()

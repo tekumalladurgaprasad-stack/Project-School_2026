@@ -20,6 +20,7 @@ class RequestInput(BaseModel):
 
 
 class ReviewInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     status: Literal["Accepted", "Rejected"]
 
 

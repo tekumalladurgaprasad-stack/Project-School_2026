@@ -80,6 +80,7 @@ class ServicingTests(unittest.TestCase):
             amount=100, due_date=date(2026,1,1), evidence="Receipt")
         cursor = MagicMock()
         cursor.fetchone.side_effect = [
+            {"customer_id": data.customer_id},
             {"status": "Accepted", "customer_id": data.customer_id, "issue": data.issue},
             {"case_id": "existing", "predictions": "[]", "events": "[]"}]
         result = servicing.insert_case(cursor, data)
@@ -92,7 +93,7 @@ class ServicingTests(unittest.TestCase):
             customer_id="CG000001", name="Alice", issue="Payment mismatch",
             amount=100, due_date=date(2026,1,1), evidence="Receipt")
         cursor = MagicMock()
-        cursor.fetchone.return_value = {"status": "Pending"}
+        cursor.fetchone.side_effect = [{"customer_id": data.customer_id}, {"status": "Pending"}]
         with self.assertRaises(HTTPException) as error:
             servicing.insert_case(cursor, data)
         self.assertEqual(error.exception.status_code, 409)

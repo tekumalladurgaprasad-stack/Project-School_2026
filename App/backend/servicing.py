@@ -57,6 +57,7 @@ def serialize(row):
     result["id"] = result.pop("case_id")
     result["predictions"] = json.loads(result.pop("predictions") or "[]")
     result["events"] = json.loads(result.pop("events") or "[]")
+    result["is_flagged"] = bool(result.get("is_flagged", False))
     if result.get("created_at"):
         result["created_at"] = result["created_at"].isoformat()
     return result
@@ -113,12 +114,21 @@ def portfolio():
         cursor.execute("""SELECT r.* FROM customer_records r WHERE r.record_id = (
             SELECT latest.record_id FROM customer_records latest WHERE latest.customer_id=r.customer_id
             ORDER BY latest.record_date DESC, latest.created_at DESC, latest.record_id DESC LIMIT 1)""")
-        return {"record_dates": dates, "latest_records": cursor.fetchall()}
+        records = cursor.fetchall()
+        cursor.execute("SELECT customer_id FROM customers ORDER BY customer_id")
+        return {"record_dates": dates, "latest_records": records,
+                "customer_ids": [row["customer_id"] for row in cursor.fetchall()]}
     finally:
         connection.close()
 
 
 def insert_case(cursor, data, import_id=None):
+    # Serialize submissions for a customer before checking idempotency keys.
+    cursor.execute("SELECT customer_id FROM customers WHERE customer_id=%s FOR UPDATE", (data.customer_id,))
+    customer = cursor.fetchone()
+    if not customer:
+        raise HTTPException(422, f"Unknown customer ID: {data.customer_id}")
+    data = data.model_copy(update={"customer_id": customer["customer_id"]})
     if data.customer_request_id:
         cursor.execute("SELECT * FROM customer_requests WHERE request_id=%s FOR UPDATE", (str(data.customer_request_id),))
         request = cursor.fetchone()
@@ -137,10 +147,6 @@ def insert_case(cursor, data, import_id=None):
         if existing.get("customer_request_id") != (str(data.customer_request_id) if data.customer_request_id else None):
             raise HTTPException(409, "Submission already belongs to another request.")
         return serialize(existing)
-    cursor.execute("SELECT customer_id FROM customers WHERE customer_id=%s", (data.customer_id,))
-    customer = cursor.fetchone()
-    if not customer:
-        raise HTTPException(422, f"Unknown customer ID: {data.customer_id}")
     now = datetime.now(timezone.utc)
     case_id = "SV-" + str(data.request_id)
     events = [{"at": now.isoformat(), "text": "Case opened by supervisor."}]
@@ -163,6 +169,7 @@ def save_cases(rows):
         connection.commit()
         return saved
     except MySQLError as exc:
+        connection.rollback()
         raise HTTPException(503, "Unable to save cases. Refresh and retry.") from exc
     finally:
         connection.close()
@@ -211,6 +218,10 @@ def import_cases(data: BulkInput):
     connection = connect()
     try:
         cursor = connection.cursor(dictionary=True)
+        cursor.execute("SELECT content_hash FROM case_imports WHERE import_id=%s", (str(data.request_id),))
+        previous_import = cursor.fetchone()
+        if previous_import and previous_import["content_hash"] != digest:
+            raise HTTPException(409, "Import identifier was already used for another file.")
         cursor.execute("""INSERT INTO case_imports
             (import_id,filename,content_hash,total_rows,successful_rows,failed_rows,uploaded_at)
             VALUES (%s,%s,%s,%s,0,0,%s) ON DUPLICATE KEY UPDATE import_id=import_id""",
@@ -223,7 +234,11 @@ def import_cases(data: BulkInput):
         if batch["successful_rows"] + batch["failed_rows"] == 0:
             for index, row in rows:
                 cursor.execute("SAVEPOINT import_row")
-                row.request_id = uuid5(NAMESPACE_URL, "crediguard-import:" + row.model_dump_json(exclude={"request_id"}))
+                legacy_id = uuid5(data.request_id, str(index - 1))
+                cursor.execute("SELECT request_id FROM servicing_cases WHERE request_id=%s", (str(legacy_id),))
+                legacy = cursor.fetchone()
+                row.request_id = legacy_id if legacy else uuid5(
+                    NAMESPACE_URL, "crediguard-import:" + row.model_dump_json(exclude={"request_id"}))
                 try:
                     saved_ids.append(insert_case(cursor, row, batch["import_id"])["id"])
                 except HTTPException as exc:
