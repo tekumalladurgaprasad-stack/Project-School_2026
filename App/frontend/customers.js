@@ -29,7 +29,7 @@
                     <button type="button" id="addCustomer" class="primary">Register customer</button>
                 </div>
             </div>
-            <input id="customerSearch" type="search" aria-label="Search customers" placeholder="Search by customer ID…">
+            <input id="customerSearch" type="search" aria-label="Search customers" placeholder="Search by customer name or ID…">
             <div id="customerList"></div>
             <p id="customerMessage" role="status" aria-live="polite"></p>
         </section>
@@ -68,9 +68,21 @@
     `;
     document.body.append(flagDialog);
 
-    function buildFields() {
+    function buildFields(mode) {
         const container = byId("customerFields");
         container.replaceChildren();
+
+        if (mode === "register") {
+            const nameWrapper = element("label", "Customer name", "customer-field");
+            const nameInput = document.createElement("input");
+            nameInput.name = "name";
+            nameInput.id = "customerName";
+            nameInput.maxLength = 120;
+            nameInput.required = true;
+            nameInput.placeholder = "Enter customer's full name";
+            nameWrapper.append(nameInput);
+            container.append(nameWrapper);
+        }
 
         for (const [name, label, type, options, max] of fields) {
             const wrapper = element("label", label, "customer-field");
@@ -593,7 +605,7 @@
     function openForm(mode, record = null) {
         const form = byId("customerForm");
         form.reset();
-        buildFields();
+        buildFields(mode);
 
         const isNew = mode === "register";
 
@@ -622,6 +634,10 @@
     function formData() {
         const form = byId("customerForm");
         const data = {};
+
+        if (dialog.dataset.mode === "register") {
+            data.name = form.elements.name.value.trim();
+        }
 
         for (const [name] of fields) {
             const input = form.elements[name];
@@ -695,7 +711,7 @@
         const search = byId("customerSearch").value.trim().toLowerCase();
 
         const filtered = customers.filter(customer =>
-            customer.customer_id.toLowerCase().includes(search)
+            customer.customer_id.toLowerCase().includes(search) || String(customer.name || "").toLowerCase().includes(search)
         );
 
         list.replaceChildren();
@@ -703,7 +719,7 @@
         if (!filtered.length) {
             list.append(element("p",
                 customers.length
-                    ? "No customers match that ID."
+                    ? "No customers match that name or ID."
                     : "No customers registered yet. Use Register customer to add one.",
                 "empty"
             ));
@@ -714,7 +730,7 @@
             const button = element("button", undefined, "customer-row");
             const info = element("div");
 
-            const customerName = element("strong", customer.customer_id);
+            const customerName = element("strong", customer.name ? customer.name + " · " + customer.customer_id : customer.customer_id);
             if (customer.is_flagged) {
                 customerName.append(" ", element("span", "FLAGGED", "customer-flag-badge"));
             }
