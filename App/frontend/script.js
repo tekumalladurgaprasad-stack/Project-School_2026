@@ -134,7 +134,7 @@ function populateCustomerSelect() {
     options.replaceChildren();
     customerDirectory.forEach(customer => {
         const label = (customer.name || "Unnamed customer") + " · " + customer.customer_id;
-        options.append(new Option(label));
+        options.append(new Option(label), new Option(customer.customer_id));
     });
 }
 function chooseCustomer(customerId) {
