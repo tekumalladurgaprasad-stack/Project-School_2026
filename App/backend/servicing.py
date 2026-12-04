@@ -343,9 +343,13 @@ def update_case_details(case_id: str, data: CaseUpdate):
             raise HTTPException(404, "Case not found.")
         if current["revision"] != data.revision or current["status"] == "Resolved":
             raise HTTPException(409, "Case changed or is resolved. Refresh before trying again.")
-        cursor.execute("""UPDATE servicing_cases SET priority=%s,follow_up_date=%s,
+        events = json.loads(current["events"] or "[]")
+        now = datetime.now(timezone.utc).isoformat()
+        follow_up = data.follow_up_date.isoformat() if data.follow_up_date else "Not set"
+        events.append({"at": now, "text": "Case details updated — Priority: " + data.priority + " · Follow-up: " + follow_up})
+        cursor.execute("""UPDATE servicing_cases SET priority=%s,follow_up_date=%s,events=%s,
             revision=revision+1 WHERE case_id=%s""",
-            (data.priority, data.follow_up_date, case_id))
+            (data.priority, data.follow_up_date, json.dumps(events), case_id))
         connection.commit()
         cursor.execute("SELECT * FROM servicing_cases WHERE case_id=%s", (case_id,))
         return {"case": serialize(cursor.fetchone())}
