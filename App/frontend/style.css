@@ -111,3 +111,142 @@ button:disabled { opacity:.55; cursor:wait; }
 .cards .case { border:1px solid var(--line); border-radius:8px; height:100%; }
 .chart-bar { min-width:0; }
 @media(max-width:650px) { nav { flex-wrap:wrap; } nav button { width:auto; } .heading { flex-direction:column; } }
+
+.customer-panel {
+    margin-bottom: 20px;
+}
+
+.customer-toolbar {
+    display: flex;
+    gap: 10px;
+    padding: 0 20px 18px;
+}
+
+.customer-toolbar input {
+    max-width: 420px;
+}
+
+.customer-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    padding: 17px 20px;
+    border: 0;
+    border-top: 1px solid var(--line);
+    background: white;
+    color: var(--ink);
+    text-align: left;
+}
+
+.customer-row:hover {
+    background: #f5f8f2;
+}
+
+.customer-row strong,
+.customer-row small {
+    display: block;
+}
+
+.customer-row strong {
+    font-size: 13px;
+}
+
+.customer-row small,
+.customer-row span {
+    color: var(--muted);
+    font-size: 11px;
+    margin-top: 5px;
+}
+
+.customer-details {
+    margin-top: 20px;
+    padding-bottom: 20px;
+}
+
+.customer-details h3 {
+    font-size: 14px;
+    margin: 24px 20px 12px;
+}
+
+.customer-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 25px;
+    padding: 0 20px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.customer-table {
+    width: calc(100% - 40px);
+    margin: 0 20px;
+    border-collapse: collapse;
+    font-size: 11px;
+    display: block;
+    overflow-x: auto;
+}
+
+.customer-table th,
+.customer-table td {
+    padding: 11px 10px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    white-space: nowrap;
+}
+
+.customer-table th {
+    color: var(--muted);
+    font-weight: 600;
+}
+
+.customer-help {
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.6;
+}
+
+#customerFields {
+    margin-top: 15px;
+}
+
+#customerFields label {
+    margin: 0;
+}
+
+#customerFields label span {
+    display: block;
+    margin-bottom: 5px;
+}
+
+#customerFormMessage,
+.customer-error {
+    color: #9c352b;
+    font-size: 12px;
+}
+
+#customerDialog {
+    width: min(760px, 94vw);
+}
+
+#customerDialog form {
+    max-height: 80vh;
+    overflow-y: auto;
+}
+
+@media(max-width: 650px) {
+    .customer-toolbar {
+        flex-wrap: wrap;
+    }
+
+    .customer-row {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .customer-details .panel-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}

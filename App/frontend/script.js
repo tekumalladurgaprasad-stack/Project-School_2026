@@ -51,8 +51,9 @@ async function loadCases() {
         const [data, records, risk] = await Promise.all([api("/cases"), api("/cases/portfolio"), api("/assessments")]);
         portfolio = records;
         assessments = risk.assessments;
-        byId("customerIds").replaceChildren(...records.customer_ids.map(id => new Option(id, id)));
-        cases = data.cases; caseVersion++;
+        
+        cases = data.cases; caseVersion++;const customerIds = Array.isArray(records.customer_ids) ? records.customer_ids : [];
+        byId("customerIds").replaceChildren(...customerIds.map(id => new Option(id, id)));
         render();
         await loadRequests();
         byId("connection").textContent = "Connected";
